@@ -14,6 +14,14 @@ A Vencord user plugin for Discord desktop on Windows. Control Spotify from the a
 - Set privacy rules for artists, albums and songs. The eye overrides the current song until the track changes. These controls affect Discord activity.
 - Share a song to the current channel, show controls on hover, or keep a slim player visible while idle.
 
+## Player shortcuts and recovery
+
+- Hover over the player or focus its controls to reveal the gear. Customize colors, layout, button order, track information, lyrics and playback shortcuts. Drag sliders or scroll over them to adjust values.
+- Click the cover to toggle blurred artwork. Shift-click to enlarge it.
+- Click **−** beside the gear to minimize the player. Click the slim song row to restore it. Playback, privacy and status updates continue across track changes.
+- Open **Gear → Connection** for desktop pairing status and the last five connection changes. **Check again** retries immediately. The helper checks every 15 seconds while disconnected.
+- If Spotify updates remove the applied extension, reapply your paired Spicetify setup and restart Spotify. Fully quit Discord from the system tray after updating the native helper.
+
 ## Windows setup
 
 **Choose what you want first.** Everyone starts with steps 1–3. The other steps depend on the features you use.
