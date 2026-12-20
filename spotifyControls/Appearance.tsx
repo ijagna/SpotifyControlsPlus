@@ -33,7 +33,13 @@ export function useOptions(): Options {
     return { ...defaults, ...prefs };
 }
 export function change(patch: Partial<Options>) {
-    settings.store.appearance = { ...settings.store.appearance, ...patch };
+    // Nested settings proxies cannot cross Electron IPC. Read plain data, then
+    // publish through the store so Vencord still notifies listeners and saves.
+    const next = { ...settings.plain.appearance, ...patch };
+    if (patch.order) next.order = [...patch.order];
+    if (patch.hidden) next.hidden = [...patch.hidden];
+    if (patch.box) next.box = { ...patch.box };
+    settings.store.appearance = next;
 }
 
 // Favor colorful midtones and keep the accent visible on dark panels.
