@@ -5,7 +5,7 @@ const React={
     useRef:current=>({current}), useMemo:f=>f()
 };
 const store={appearance:{},privateItems:{hidden:"abc"},heartPlaylists:{a:"list"}};
-const settings={store,use:()=>store};
+const settings={store,plain:store,use:()=>store};
 let effects=[], refreshes=0;
 const common={React,useEffect:fn=>effects.push(fn),useStateFromStores:(_,fn)=>fn(),useState:v=>[v,()=>refreshes++]};
 function load(file,extra={}){
