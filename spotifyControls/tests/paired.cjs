@@ -19,6 +19,7 @@ new Function("require","exports",code)(id=>id==="electron"?{app:{getPath:()=>"te
     };
     const bad=await local("http://127.0.0.1:43839/v1/"+"a".repeat(32)+"/"+Date.now()+"/wait/"+"b".repeat(64));
     assert.equal(bad.status,403);
+    assert.equal(native.connectionStatus(null).state,"waiting");
     assert.equal(await native.selectSpeakerSong(null,"file:///test"),false);
     const transfers=[];
     const platform={UserAPI:{getUser:async()=>({username:"test"})},ConnectDevicesAPI:{getDevices:()=>[
@@ -31,6 +32,7 @@ new Function("require","exports",code)(id=>id==="electron"?{app:{getPath:()=>"te
     assert.equal(calls[0][2].skipTo.uri,uri);
     assert.equal(await native.selectSpeakerSong(null,uri),true);
     assert.equal(calls.length,2);
+    assert.equal(native.connectionStatus(null).state,"connected");
     console.log("Paired loopback, invalid signature rejection, context and track passed");
     const id="B".repeat(22);
     const serial=(await native.waitForPlayback(null,-1)).serial;
