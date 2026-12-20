@@ -132,7 +132,7 @@ function useDestination() {
     const dest = heartPlaylists[account];
     function remember(p: Destination) {
         checkAccount(account);
-        settings.store.heartPlaylists = { ...settings.store.heartPlaylists, [account]: p };
+        settings.store.heartPlaylists = { ...settings.plain.heartPlaylists, [account]: { id: p.id, name: p.name } };
     }
     return { account, dest, remember };
 }
