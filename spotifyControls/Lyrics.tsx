@@ -1,4 +1,4 @@
-﻿/*
+/*
  * Vencord, a Discord client mod
  * Copyright (c) 2026 Vendicated and contributors
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -6,6 +6,7 @@
 
 import { React, ReactDOM, useEffect, useRef, useState } from "@webpack/common";
 
+import { change, useOptions, useTheme } from "./Appearance";
 import { SpotifyStore, Track } from "./SpotifyStore";
 
 interface RecordData {
@@ -28,6 +29,7 @@ function parseLines(input: string) {
 }
 
 function Sheet({ track }: { track: Track; }) {
+    const o = useOptions();
     const [data, setData] = useState<RecordData>();
     const [error, setError] = useState("");
     const [attempt, setAttempt] = useState(0);
@@ -79,7 +81,7 @@ function Sheet({ track }: { track: Track; }) {
     useEffect(() => {
         if (!lines.length) return;
         const tick = () => {
-            const position = SpotifyStore.position;
+            const position = SpotifyStore.position + o.offset;
             let i = lines.length - 1;
             while (i >= 0 && lines[i].ms > position) i--;
             setCurrent(i);
@@ -88,23 +90,35 @@ function Sheet({ track }: { track: Track; }) {
         const interval = setInterval(tick, 200);
         return () => {
             clearInterval(interval);
-            clearTimeout(resume.current);
         };
-    }, [lines]);
+    }, [lines, o.offset]);
+    useEffect(() => () => clearTimeout(resume.current), []);
 
     useEffect(() => {
         const box = list.current;
         const row = box?.children[Math.max(current, 0)] as HTMLElement;
         if (!box || !row || manual || !lines.length) return;
-        const center = () => box.scrollTo({
-            top: row.offsetTop - (box.clientHeight - row.offsetHeight) / 2,
-            behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"
-        });
+        let frame = 0;
+        const center = () => {
+            cancelAnimationFrame(frame);
+            const top = row.offsetTop - (box.clientHeight - row.offsetHeight) / 2;
+            if (matchMedia("(prefers-reduced-motion: reduce)").matches || o.follow !== "Slow") {
+                box.scrollTo({ top, behavior: o.follow === "Smooth" && !matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "auto" });
+                return;
+            }
+            const start = performance.now(), from = box.scrollTop;
+            const step = (now: number) => {
+                const t = Math.min(1, (now - start) / 720);
+                box.scrollTop = from + (top - from) * t * t * (3 - 2 * t);
+                if (t < 1) frame = requestAnimationFrame(step);
+            };
+            frame = requestAnimationFrame(step);
+        };
         center();
         const observer = new ResizeObserver(center);
         observer.observe(box);
-        return () => observer.disconnect();
-    }, [current, manual, lines]);
+        return () => { cancelAnimationFrame(frame); observer.disconnect(); };
+    }, [current, manual, lines, o.follow, o.font, o.spacing]);
 
     function pauseFollow() {
         if (!lines.length) return;
@@ -120,10 +134,10 @@ function Sheet({ track }: { track: Track; }) {
                 : !data ? "Finding lyrics…"
                     : data.instrumental ? "♪ Instrumental"
                         : lines.length ? lines.map(({ ms, text }, i) => (
-                            <button key={i} className="vc-lyric-line" aria-current={current === i}
+                            <button key={i} className="vc-lyric-line" aria-current={current === i} style={o.past && !manual && i < current ? { visibility: "hidden" } : undefined}
                                 onClick={() => {
                                     setManual(false);
-                                    SpotifyStore.seek(ms);
+                                    SpotifyStore.seek(Math.max(0, Math.min(track.duration, ms - o.offset)));
                                 }}>{text}</button>
                         )) : <div style={{ whiteSpace: "pre-wrap" }}>{data.plainLyrics || "No lyrics found for this recording."}</div>}
         </div>
@@ -155,7 +169,9 @@ function adjustBox(box: Box, edge = "", dx = 0, dy = 0): Box {
 }
 
 export function useLyrics(track: Track) {
+    const o = useOptions();
     const [open, setOpen] = useState(false);
+    const theme = useTheme(o, open ? track.album?.image?.url : undefined);
     const [pinned, setPinned] = useState(false);
     const [style, setStyle] = useState<React.CSSProperties>({});
     const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -180,14 +196,15 @@ export function useLyrics(track: Track) {
         setStyle(custom.current);
     }
     function close() {
-        custom.current = drag.current = null;
+        drag.current = null;
+        if (!o.remember) custom.current = null;
         clearTimeout(timer.current);
         setPinned(false);
         setOpen(false);
     }
     function enter() {
         clearTimeout(timer.current);
-        if (!open) timer.current = setTimeout(() => setOpen(true), 350);
+        if (!open) timer.current = setTimeout(() => setOpen(true), o.hover);
     }
     function leave() {
         clearTimeout(timer.current);
@@ -196,6 +213,8 @@ export function useLyrics(track: Track) {
     useEffect(() => () => clearTimeout(timer.current), []);
     React.useLayoutEffect(() => {
         if (!open) return;
+        if (!o.lyrics) { close(); return; }
+        if (o.remember && o.box && !custom.current) custom.current = o.box;
         const player = document.getElementById("vc-spotify-plus-player");
         if (!player) return;
         function place() {
@@ -212,6 +231,7 @@ export function useLyrics(track: Track) {
         }
         reset.current = () => {
             custom.current = null;
+            change({ box: null });
             place();
         };
         place();
@@ -224,11 +244,14 @@ export function useLyrics(track: Track) {
             window.removeEventListener("resize", place);
             document.removeEventListener("keydown", key);
         };
-    }, [open]);
+    }, [open, o.lyrics]);
     const panel = open && ReactDOM.createPortal(
-        <section className="vc-lyric-panel" aria-label="Lyrics" style={style} onMouseEnter={enter} onMouseLeave={leave}
-            onPointerMove={move} onLostPointerCapture={() => { drag.current = null; }}>
-            {track.album?.image?.url && <img src={track.album.image.url} alt="" />}
+        <section className="vc-lyric-panel" aria-label="Lyrics" data-highlight={o.highlight} style={{
+                ...theme, ...style, "--scp-font": o.font + "px", "--scp-space": o.spacing + "px", "--scp-align": o.center ? "center" : "left",
+                "--scp-opacity": o.opacity / 100, backgroundColor: "color-mix(in srgb," + (o.solid ? o.lyricColor : "#20232d") + " " + o.opacity + "%,transparent)"
+            } as React.CSSProperties} onMouseEnter={enter} onMouseLeave={leave}
+            onPointerMove={move} onLostPointerCapture={() => { if (drag.current && o.remember && custom.current) change({ box: custom.current }); drag.current = null; }}>
+            {!o.solid && track.album?.image?.url && <img src={track.album.image.url} alt="" />}
             <header onPointerDown={e => start(e)} title="Drag to move lyrics">
                 <strong title={track.name}>{track.name}<small>{track.artists.map(a => a.name).join(", ")}</small></strong>
                 {custom.current && <button title="Reset size and position" aria-label="Reset size and position" onClick={() => reset.current()}>↺</button>}
