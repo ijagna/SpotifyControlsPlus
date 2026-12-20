@@ -1,0 +1,23 @@
+diff --git a/src/main/csp/index.ts b/src/main/csp/index.ts
+index 25ee2c51..97854d05 100644
+--- a/src/main/csp/index.ts
++++ b/src/main/csp/index.ts
+@@ -44,6 +44,10 @@ export const CspPolicies: PolicyMap = {
+     "i.pinimg.com": ImageSrc, // Pinterest, used by some themes
+     "files.catbox.moe": ImageAndCssSrc, // Catbox, used by some themes
+ 
++    // Spotify playlist covers (SpotifyControls playlist browser)
++    "mosaic.scdn.co": ["img-src"], // auto-generated playlist mosaics
++    "*.spotifycdn.com": ["img-src"], // custom playlist covers
++
+     "cdn.discordapp.com": ImageAndCssSrc, // Discord CDN, used by Vencord and some themes to load media
+     "media.discordapp.net": ImageSrc, // Discord media CDN, possible alternative to Discord CDN
+ 
+@@ -54,6 +58,7 @@ export const CspPolicies: PolicyMap = {
+     "api.github.com": ConnectSrc, // used for updating Vencord itself
+     "ws.audioscrobbler.com": ConnectSrc, // Last.fm API
+     "musicbrainz.org": ConnectSrc,
++    "lrclib.net": ConnectSrc, // SpotifyControls lyrics
+     "*.listenbrainz.org": ConnectSrc,
+     "coverartarchive.org": ConnectSrc,
+     "archive.org": ConnectSrc,
