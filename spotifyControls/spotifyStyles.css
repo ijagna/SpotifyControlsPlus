@@ -1,0 +1,667 @@
+#vc-spotify-plus-player {
+    padding: 12px;
+    margin: 0;
+    border-bottom: 1px solid var(--border-subtle);
+
+    /* so custom themes can easily change it */
+    --vc-spotify-plus-green: var(--spotify, #1db954);
+    --vc-spotify-plus-green-90: color-mix(in hsl, var(--vc-spotify-plus-green), transparent 90%);
+    --vc-spotify-plus-green-80: color-mix(in hsl, var(--vc-spotify-plus-green), transparent 80%);
+}
+
+.vc-spotify-plus-button {
+    margin: 0 2px;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--interactive-icon-default);
+    padding: 0;
+    width: 32px;
+    height: 32px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+
+.vc-spotify-plus-button:hover {
+    color: var(--interactive-icon-hover);
+    background-color: var(--background-mod-strong);
+}
+
+.vc-spotify-plus-button-icon {
+    height: 24px;
+    width: 24px;
+}
+
+.vc-spotify-plus-shuffle .vc-spotify-plus-button-icon,
+.vc-spotify-plus-repeat .vc-spotify-plus-button-icon {
+    width: 22px;
+    height: 22px;
+}
+
+/* .vc-spotify-plus-button:hover {
+    filter: brightness(1.3);
+} */
+
+.vc-spotify-plus-repeat-context,
+.vc-spotify-plus-repeat-track,
+.vc-spotify-plus-shuffle-on {
+    background-color: var(--vc-spotify-plus-green-90);
+}
+
+.vc-spotify-plus-repeat-context:hover,
+.vc-spotify-plus-repeat-track:hover,
+.vc-spotify-plus-shuffle-on:hover {
+    background-color: var(--vc-spotify-plus-green-80);
+}
+
+.vc-spotify-plus-status {
+    position: relative;
+}
+
+.vc-spotify-plus-status .vc-spotify-plus-button-icon {
+    width: 20px;
+    height: 20px;
+}
+
+.vc-spotify-plus-status-on {
+    background-color: var(--vc-spotify-plus-green-90);
+}
+
+.vc-spotify-plus-status-on:hover {
+    background-color: var(--vc-spotify-plus-green-80);
+}
+
+/* strike-through when Spotify is not shown as your status */
+.vc-spotify-plus-status-off::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 22px;
+    height: 2px;
+    border-radius: 1px;
+    background-color: currentColor;
+    transform: translate(-50%, -50%) rotate(-45deg);
+    pointer-events: none;
+}
+
+.vc-spotify-plus-repeat-1 {
+    font-size: 70%;
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+}
+
+.vc-spotify-plus-button-row {
+    justify-content: center;
+    margin-top: 14px;
+}
+
+.vc-spotify-plus-secondary-song-info {
+    font-size: 12px;
+}
+
+.vc-spotify-plus-song-info-prefix {
+    display: none;
+}
+
+#vc-spotify-plus-info-wrapper {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    height: 3em;
+    gap: 0.5em;
+}
+
+#vc-spotify-plus-album-image {
+    height: 90%;
+    object-fit: contain;
+    border-radius: 3px;
+    transition: filter 0.2s;
+}
+
+#vc-spotify-plus-album-image:hover {
+    filter: brightness(1.2);
+    cursor: pointer;
+}
+
+#vc-spotify-plus-album-expanded-wrapper #vc-spotify-plus-album-image {
+    width: 100%;
+    object-fit: contain;
+}
+
+#vc-spotify-plus-titles {
+    display: flex;
+    flex-direction: column;
+    padding: 0.2rem;
+    align-items: flex-start;
+    place-content: flex-start center;
+    overflow: hidden;
+}
+
+#vc-spotify-plus-song-title {
+    color: var(--text-strong);
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.vc-spotify-plus-ellipoverflow {
+    white-space: nowrap;
+    overflow: hidden;
+    width: 100%;
+    text-overflow: ellipsis;
+}
+
+.vc-spotify-plus-artist,
+.vc-spotify-plus-album {
+    font-size: 12px;
+    text-decoration: none;
+    color: var(--text-strong);
+}
+
+.vc-spotify-plus-comma {
+    color: var(--text-default);
+}
+
+.vc-spotify-plus-artist[role="link"]:hover,
+#vc-spotify-plus-album-title[role="link"]:hover,
+#vc-spotify-plus-song-title[role="link"]:hover {
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+#vc-spotify-plus-progress-bar {
+    position: relative;
+    color: var(--text-default);
+    width: 100%;
+    margin: 0.5em 0;
+    margin-bottom: 5px;
+}
+
+#vc-spotify-plus-progress-bar > [class*="slider"] {
+    flex-grow: 1;
+    width: 100%;
+    padding: 0 !important;
+}
+
+#vc-spotify-plus-progress-bar > [class*="slider"] [class*="bar"] {
+    height: 3px !important;
+    top: calc(12px - 4px / 2 + var(--bar-offset));
+}
+
+#vc-spotify-plus-progress-bar > [class*="slider"] [class*="barFill"] {
+    background-color: var(--interactive-icon-active);
+}
+
+#vc-spotify-plus-progress-bar > [class*="slider"]:hover [class*="barFill"] {
+    background-color: var(--vc-spotify-plus-green);
+}
+
+#vc-spotify-plus-progress-bar > [class*="slider"] [class*="grabber"] {
+    /* these importants are necessary, it applies a width and height through inline styles */
+    height: 16px !important;
+    width: 16px !important;
+    margin-top: calc(17px/-2 + var(--bar-offset)/2);
+    margin-left: -0.5px;
+    background-color: var(--interactive-icon-active);
+    border-color: var(--interactive-icon-default);
+    color: var(--interactive-icon-default);
+    opacity: 0;
+    transition: opacity 0.1s;
+}
+
+#vc-spotify-plus-progress-bar:hover > [class*="slider"] [class*="grabber"] {
+    opacity: 1;
+}
+
+.vc-spotify-plus-progress-time {
+    font-size: 12px;
+    top: 10px;
+    position: absolute;
+    margin-top: 8px;
+    font-family: var(--font-code);
+}
+
+.vc-spotify-plus-time-left {
+    left: 0;
+}
+
+.vc-spotify-plus-time-right {
+    right: 0;
+}
+
+.vc-spotify-plus-fallback {
+    padding: 0.5em;
+    color: var(--text-default);
+}
+
+/* playlist browser */
+#vc-spotify-plus-player {
+    position: relative;
+}
+
+.vc-spotify-plus-browser-corner {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    z-index: 1;
+    display: flex;
+    gap: 2px;
+}
+
+.vc-spotify-plus-browser-corner .vc-spotify-plus-button {
+    width: 24px;
+    height: 24px;
+    margin: 0;
+}
+
+.vc-spotify-plus-browser-corner + #vc-spotify-plus-info-wrapper {
+    padding-right: 80px;
+}
+
+.vc-spotify-plus-match {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    text-align: left;
+    gap: 2px;
+}
+
+.vc-spotify-plus-match > span:nth-child(2) {
+    color: var(--text-muted);
+    font-size: 12px;
+}
+
+.vc-spotify-plus-match > span:last-child {
+    color: var(--spotify, #1db954);
+    font-size: 12px;
+}
+
+.vc-spotify-plus-queue-list {
+    max-height: 114px;
+}
+
+.vc-spotify-plus-queue-list .vc-spotify-plus-browser-row {
+    height: 38px;
+}
+
+.vc-spotify-plus-queue-list .vc-spotify-plus-browser-row-sub:first-child {
+    margin-left: 0;
+    min-width: 16px;
+    color: var(--spotify, #1db954);
+}
+
+.vc-spotify-plus-idle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 12px !important;
+    --vc-spotify-plus-green: var(--spotify, #1db954);
+}
+
+.vc-spotify-plus-idle-label {
+    font-size: 12px;
+    color: var(--text-muted, var(--interactive-icon-default));
+}
+
+.vc-spotify-plus-idle-buttons {
+    display: flex;
+}
+
+.vc-spotify-plus-browser {
+    position: fixed;
+    z-index: 1000;
+    display: flex;
+    flex-direction: column;
+    max-height: min(420px, 60vh);
+    border-radius: var(--radius-md, 8px);
+    border: 1px solid var(--border-subtle);
+    background: var(--background-base-lower, #1e1f22);
+    color: var(--text-default, #dbdee1);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 40%);
+    overflow: hidden;
+}
+
+.vc-spotify-plus-browser-header {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+    border-bottom: 1px solid var(--border-subtle);
+}
+
+.vc-spotify-plus-browser-title {
+    flex: 1;
+    min-width: 0;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.vc-spotify-plus-browser-list {
+    overflow-y: auto;
+    padding: 4px;
+}
+
+.vc-spotify-plus-browser-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 6px 8px;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.vc-spotify-plus-browser-row:hover {
+    background-color: var(--background-mod-strong);
+}
+
+.vc-spotify-plus-browser-art {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border-radius: 4px;
+    background-color: var(--background-mod-strong);
+    object-fit: cover;
+}
+
+.vc-spotify-plus-browser-row-title,
+.vc-spotify-plus-browser-row-sub {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.vc-spotify-plus-browser-row-sub {
+    margin-left: auto;
+    max-width: 45%;
+    font-size: 12px;
+    color: var(--text-muted, var(--interactive-icon-default));
+}
+
+.vc-spotify-plus-browser-note {
+    padding: 8px 12px;
+    font-size: 13px;
+    color: var(--text-muted, var(--interactive-icon-default));
+}
+
+.vc-spotify-plus-browser-error {
+    color: var(--text-danger, #f23f42);
+}
+
+.vc-spotify-plus-browser-search {
+    padding: 6px;
+    border-bottom: 1px solid var(--border-subtle);
+}
+
+.vc-spotify-plus-browser-input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 6px 8px;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: var(--background-mod-strong);
+    color: inherit;
+    font-size: 13px;
+    outline: none;
+}
+
+.vc-spotify-plus-browser-section {
+    padding: 8px 8px 2px;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: var(--text-muted, var(--interactive-icon-default));
+}
+
+/* always-visible volume slider */
+.vc-spotify-plus-volume {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+    color: var(--interactive-icon-default);
+}
+
+.vc-spotify-plus-volume-icon {
+    flex: none;
+}
+
+.vc-spotify-plus-volume-slider {
+    flex: 1;
+    min-width: 0;
+    height: 4px;
+    margin: 0;
+    border-radius: 2px;
+    cursor: pointer;
+    outline: none;
+    -webkit-appearance: none;
+    appearance: none;
+    background: linear-gradient(
+        to right,
+        var(--vc-spotify-plus-green) var(--vc-spotify-plus-fill),
+        var(--background-mod-strong) var(--vc-spotify-plus-fill)
+    );
+}
+
+.vc-spotify-plus-volume-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--interactive-icon-hover, #fff);
+}
+
+.vc-lyric-panel {
+    position: fixed;
+    z-index: 999;
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    height: min(420px, 58vh);
+    background: #20232d;
+    color: white;
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 10px 32px #0005;
+}
+
+.vc-lyric-panel > img {
+    position: absolute;
+    inset: -25%;
+    width: 150%;
+    height: 150%;
+    object-fit: cover;
+    filter: blur(56px) saturate(180%) brightness(52%);
+    pointer-events: none;
+    z-index: -2;
+}
+
+.vc-lyric-panel::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(#0009, #0003 30%, #0003 75%, #0007);
+    z-index: -1;
+}
+
+.vc-lyric-panel header,
+.vc-lyric-panel footer {
+    display: flex;
+    align-items: center;
+    padding: 12px 14px;
+    gap: 5px;
+    font-size: 14px;
+}
+
+.vc-lyric-panel strong,
+.vc-lyric-panel small {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+}
+
+.vc-lyric-panel small,
+.vc-lyric-panel footer {
+    font-size: 12px;
+    font-weight: 500;
+    color: #ffffffc9;
+    justify-content: space-between;
+}
+
+.vc-lyric-panel button {
+    color: inherit;
+    background: transparent;
+    cursor: pointer;
+    font: inherit;
+}
+
+.vc-lyric-panel header button {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    font-size: 22px;
+}
+
+.vc-lyric-panel header button:hover,
+.vc-lyric-panel [aria-pressed="true"] {
+    background: #fff3;
+}
+
+.vc-lyric-lines {
+    flex: 1;
+    position: relative;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    padding: 12px 15px;
+    font-size: 18px;
+    font-weight: 750;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+    mask-image: linear-gradient(transparent, black 8%, black 92%, transparent);
+}
+
+.vc-lyric-lines .vc-lyric-line {
+    display: block;
+    width: 100%;
+    text-align: left;
+    padding: 8px 0;
+    opacity: .65;
+    transition: opacity .18s;
+}
+
+.vc-lyric-line:first-child { margin-top: 40%; }
+.vc-lyric-line:last-child { margin-bottom: 40%; }
+.vc-lyric-line[aria-current="true"],
+.vc-lyric-line:hover { opacity: 1; }
+.vc-lyric-line[aria-current="true"] { color: #81ffb0; }
+
+.vc-lyric-panel header {
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+}
+
+.vc-lyric-panel header:active { cursor: grabbing; }
+
+.vc-lyric-grip {
+    position: absolute;
+    width: 14px;
+    height: 14px;
+    touch-action: none;
+}
+
+.vc-lyric-grip[data-edge*="n"] { top: 0; }
+.vc-lyric-grip[data-edge*="s"] { bottom: 0; }
+.vc-lyric-grip[data-edge*="e"] { right: 0; }
+.vc-lyric-grip[data-edge*="w"] { left: 0; }
+
+.vc-lyric-grip[data-edge="n"],
+.vc-lyric-grip[data-edge="s"] {
+    left: 14px;
+    width: calc(100% - 28px);
+    height: 6px;
+}
+
+.vc-lyric-grip[data-edge="e"],
+.vc-lyric-grip[data-edge="w"] {
+    top: 14px;
+    height: calc(100% - 28px);
+    width: 5px;
+}
+
+.vc-lyric-grip[data-edge="se"] {
+    background: repeating-linear-gradient(135deg, transparent 0 3px, #fff8 3px 4px);
+    clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
+.vc-spotify-plus-status.vc-private-rule { color: #c79aff; background: #8652cb40; }
+
+.vc-spotify-plus-device-button {
+    display: grid;
+    place-items: center;
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+}
+
+.vc-spotify-plus-device-button:hover,
+.vc-connect-row[aria-current="true"],
+.vc-connect-row[aria-current="true"] small {
+    color: var(--spotify, #1db954);
+}
+
+.vc-connect-row > svg { flex-shrink: 0; }
+.vc-connect-row small { color: var(--text-muted); }
+.vc-connect-row:disabled { cursor: default; }
+.vc-connect-row:disabled:not([aria-current="true"]) { opacity: .6; }
+
+.vc-spotify-plus-heart {
+    display: grid;
+    place-items: center;
+    background: transparent;
+    color: var(--interactive-icon-default, currentColor);
+    padding: 2px;
+    cursor: pointer;
+}
+
+.vc-spotify-plus-heart:hover,
+.vc-spotify-plus-heart[aria-pressed="true"] {
+    color: var(--spotify, #1db954);
+}
+
+.vc-spotify-plus-heart:disabled { opacity: .5; }
+
+.vc-heart-picker {
+    margin: auto;
+    width: min(335px, 84vw);
+    max-height: 60vh;
+    overflow-y: auto;
+    padding: 12px;
+    border: 1px solid var(--border-subtle);
+    border-radius: 12px;
+    color: var(--text-default, #eee);
+    background: var(--background-base-lower, #1e1f22);
+    box-shadow: 0 12px 48px #0006;
+}
+
+.vc-heart-picker::backdrop { background: #0007; }
+
+.vc-heart-picker p {
+    margin: 6px 8px 12px;
+    font-size: 14px;
+    color: var(--text-muted);
+}
