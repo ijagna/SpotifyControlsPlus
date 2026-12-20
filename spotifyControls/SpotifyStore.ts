@@ -422,6 +422,8 @@ export const SpotifyStore = proxyLazyWebpack(() => {
             });
         }
 
+        details?: { id: string; uri?: string; year?: string; explicit?: boolean; };
+
         applyPlayback(state: any, remembered = false) {
             const item = state?.item;
             if ((!remembered && !state?.device?.is_active) || item?.type !== "track" || !item.id || !item.album || !item.artists?.length) return;
@@ -431,6 +433,8 @@ export const SpotifyStore = proxyLazyWebpack(() => {
                 artists: item.artists,
                 album: { id: item.album.id, name: item.album.name, image: item.album.images?.[0] ?? { url: "", width: 0, height: 0 } }
             };
+            if (!remembered) this.details = { id: item.id, uri: state.context?.uri,
+                year: item.album.release_date?.slice(0, 4), explicit: !!item.explicit };
             this.remembered = remembered;
             this.device = remembered ? null : state.device;
             if (remembered && this.speakerAccount) this.speakerUpdate++;
@@ -597,10 +601,10 @@ export const SpotifyStore = proxyLazyWebpack(() => {
                 throw Object.assign(new Error(), { speaker: "Spotify player changed. Check the active device." });
             if (route === "/volume") {
                 if (await native.speakerVolume(query.volume_percent, name, trackId)) return;
-                throw Object.assign(new Error(), { speaker: "Speaker volume unavailable. Check Spotify desktop and the active device." });
+                throw Object.assign(new Error(), { speaker: "Speaker volume unavailable. Check the device and Plus settings → Connection." });
             }
             if (!await native.restrictedPlayback(route, query?.position_ms ?? query?.state, name, trackId))
-                throw Object.assign(new Error(), { speaker: "Speaker command unconfirmed. Check Spotify desktop and the active device." });
+                throw Object.assign(new Error(), { speaker: "Speaker command unconfirmed. Check the device and Plus settings → Connection." });
         }
 
         async _req(method: "post" | "get" | "put", route: string, data: any = {}) {
