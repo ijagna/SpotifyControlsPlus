@@ -31,6 +31,8 @@ import { formatDuration } from "@utils/text";
 import { ContextMenuApi, FluxDispatcher, Menu, React, Tooltip, useEffect, useState, useStateFromStores } from "@webpack/common";
 
 import { settings } from ".";
+import { change, rows, useOptions, useTheme } from "./Appearance";
+import { Details, Marquee, middleClick, Ordered, useHotkeys } from "./Extras";
 import { Heart } from "./Heart";
 import { useLyrics } from "./Lyrics";
 import { BrowserButtons, IdlePlayer, openActions } from "./PlaylistBrowser";
@@ -136,21 +138,53 @@ function VolumeControl() {
     const [local, setLocal] = useState<number | null>(null);
     useEffect(() => setLocal(null), [volume]);
 
-    const send = React.useMemo(() => debounce((v: number) => {
-        SpotifyStore.setVolume(v)?.catch(e => { setLocal(null); SpotifyStore.reportError(e); });
-    }, 150), []);
+    const pending = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+    useEffect(() => () => clearTimeout(pending.current), []);
+    const send = React.useCallback((v: number) => {
+        clearTimeout(pending.current);
+        const account = SpotifyStore.playlistAccount();
+        const { id, name } = SpotifyStore.device ?? {};
+        pending.current = setTimeout(() => {
+            if (id !== SpotifyStore.device?.id || name !== SpotifyStore.device?.name || account !== SpotifyStore.playlistAccount()) {
+                setLocal(null);
+                return;
+            }
+            SpotifyStore.setVolume(v)?.catch(e => { setLocal(null); SpotifyStore.reportError(e); });
+        }, 150);
+    }, []);
 
     const value = local ?? volume;
+    const slider = React.useRef<HTMLInputElement>(null);
+    const o = useOptions();
+    const latest = React.useRef(value);
+    latest.current = value;
+    useEffect(() => {
+        const el = slider.current;
+        if (!o.wheel || !el) return;
+        function wheel(e: WheelEvent) {
+            if (e.ctrlKey || !e.deltaY) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const v = Math.max(0, Math.min(100, latest.current - Math.sign(e.deltaY) * o.step));
+            if (v === latest.current) return;
+            latest.current = v;
+            setLocal(v);
+            send(v);
+        }
+        el.addEventListener("wheel", wheel, { passive: false });
+        return () => el.removeEventListener("wheel", wheel);
+    }, [o.wheel, o.step, o.hidden, send]);
+    if (rows[2].every(name => o.hidden.includes(name))) return null;
 
     return (
-        <div className={cl("volume")}>
+        <div className={cl("volume")}><Ordered row={2}>
             <button className="vc-spotify-plus-device-button" title="Connect to a device" aria-label="Connect to a device"
                 onClick={() => window.dispatchEvent(new Event("vc-spotify-plus-devices"))}>
                 <svg className={cl("volume-icon")} width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
                 <path d={VOLUME_PATH} />
                 </svg>
             </button>
-            <input
+            <><input ref={slider}
                 className={cl("volume-slider")}
                 type="range"
                 min={0}
@@ -164,7 +198,8 @@ function VolumeControl() {
                     send(v);
                 }}
             />
-            <Heart />
+            {o.percent && <small>{value}%</small>}</>
+            <Heart /></Ordered>
         </div>
     );
 }
@@ -177,6 +212,9 @@ function Controls({ privacy }: { privacy: Privacy; }) {
         areArraysTheSame
     );
 
+    const o = useOptions();
+    if (rows[1].every(name => o.hidden.includes(name))) return null;
+
     const [nextRepeat, repeatClassName] = (() => {
         switch (repeat) {
             case "off": return ["context", "repeat-off"] as const;
@@ -188,7 +226,7 @@ function Controls({ privacy }: { privacy: Privacy; }) {
 
     // the 1 is using position absolute so it does not make the button jump around
     return (
-        <Flex className={cl("button-row")} gap="0">
+        <Flex className={cl("button-row")} gap="0"><Ordered row={1}>
             <Button
                 className={classes(cl("button"), cl("shuffle"), cl(shuffle ? "shuffle-on" : "shuffle-off"))}
                 onClick={() => SpotifyStore.setShuffle(!shuffle)}
@@ -214,7 +252,7 @@ function Controls({ privacy }: { privacy: Privacy; }) {
                 {repeat === "track" && <span className={cl("repeat-1")}>1</span>}
                 <Repeat />
             </Button>
-            <SpotifyStatusToggle privacy={privacy} />
+            <SpotifyStatusToggle privacy={privacy} /></Ordered>
         </Flex>
     );
 }
@@ -224,6 +262,8 @@ const seek = debounce((v: number) => {
 });
 
 function SpotifySeekBar() {
+    const o = useOptions();
+    const [tip, setTip] = useState<{ left: number; time: number } | null>(null);
     const { duration } = SpotifyStore.track!;
 
     const [storePosition, isSettingPosition, isPlaying] = useStateFromStores(
@@ -236,10 +276,10 @@ function SpotifySeekBar() {
     const [position, setPosition] = useState(storePosition);
 
     useEffect(() => {
+        if (!isSettingPosition) setPosition(SpotifyStore.position);
         if (isPlaying && !isSettingPosition) {
-            setPosition(SpotifyStore.position);
             const interval = setInterval(() => {
-                setPosition(p => p + 1000);
+                setPosition(SpotifyStore.position);
             }, 1000);
 
             return () => clearInterval(interval);
@@ -253,7 +293,15 @@ function SpotifySeekBar() {
     };
 
     return (
-        <div id={cl("progress-bar")}>
+        <div id={cl("progress-bar")} data-round={o.rounded}
+            onPointerLeave={() => setTip(null)}
+            onPointerMove={e => {
+                if (!o.preview) return;
+                const bar = e.currentTarget.children[1]?.getBoundingClientRect();
+                if (!bar?.width || e.clientX < bar.left || e.clientX > bar.right) return setTip(null);
+                setTip({ left: e.clientX - e.currentTarget.getBoundingClientRect().left,
+                    time: duration * (e.clientX - bar.left) / bar.width });
+            }}>
             <Span
                 size="xs"
                 weight="medium"
@@ -274,10 +322,11 @@ function SpotifySeekBar() {
                 size="xs"
                 weight="medium"
                 className={cl("progress-time") + " " + cl("time-right")}
-                aria-label="Total Duration"
+                aria-label={o.remaining ? "Remaining time" : "Total Duration"}
             >
-                {formatDuration(duration)}
+                {o.remaining ? "-" + formatDuration(Math.max(0, duration - position)) : formatDuration(duration)}
             </Span>
+            {o.preview && tip && <span className="scp-tip" style={{ left: tip.left }}>{formatDuration(tip.time)}</span>}
         </div>
     );
 }
@@ -341,6 +390,7 @@ function makeLinkProps(type: "Song" | "Artist" | "Album", condition: unknown, na
 
 function Info({ track }: { track: Track; }) {
     const lyrics = useLyrics(track);
+    const o = useOptions();
     const img = track?.album?.image;
 
     const [coverExpanded, setCoverExpanded] = useState(false);
@@ -352,7 +402,12 @@ function Info({ track }: { track: Track; }) {
                     id={cl("album-image")}
                     src={img.url}
                     alt="Album Image"
-                    onClick={() => setCoverExpanded(!coverExpanded)}
+                    key={o.smooth ? img.url : "art"}
+                    title={coverExpanded ? "Collapse artwork" : "Click to toggle blur · Shift-click to enlarge"}
+                    onClick={e => {
+                        if (coverExpanded || e.shiftKey) setCoverExpanded(!coverExpanded);
+                        else change({ blur: !o.blur });
+                    }}
                     onContextMenu={e => {
                         ContextMenuApi.openContextMenu(e, () => <AlbumContextMenu track={track} />);
                     }}
@@ -377,17 +432,20 @@ function Info({ track }: { track: Track; }) {
                     weight="semibold"
                     id={cl("song-title")}
                     className={cl("ellipoverflow")}
-                    onMouseEnter={lyrics.enter}
+                    onMouseEnter={o.lyrics ? lyrics.enter : undefined}
                     onMouseLeave={lyrics.leave}
                     {...makeLinkProps("Song", track.id, track.name, `/track/${track.id}`)}
+                    onAuxClick={e => middleClick(e, asSong(track))}
                     onContextMenu={e => openActions(e, asSong(track))}
                 >
-                    {track.name}
+                    {o.scroll ? <Marquee>{track.name}</Marquee> : track.name}
                 </Paragraph>
                 {track.artists.some(a => a.name) && (
                     <Paragraph className={cl(["ellipoverflow", "secondary-song-info"])}>
                         <span className={cl("song-info-prefix")}>by&nbsp;</span>
-                        {track.artists.map((a, i) => (
+                        {o.scroll ? <Marquee>{track.artists.map((a, i) => <React.Fragment key={a.id ?? i}>
+                            {i > 0 && ", "}<span className={cl("artist")} {...makeLinkProps("Artist", a.id, a.name, "/artist/" + a.id)}>{a.name}</span>
+                        </React.Fragment>)}</Marquee> : track.artists.map((a, i) => (
                             <React.Fragment key={a.name}>
                                 <span
                                     className={cl("artist")}
@@ -435,17 +493,21 @@ export function Player() {
     );
 
     const isPlaying = useStateFromStores([SpotifyStore], () => SpotifyStore.isPlaying);
+    const [minimized, setMinimized] = useState(false);
     const [shouldHide, setShouldHide] = useState(false);
 
-    // Hide player after 5 minutes of inactivity
+    const o = useOptions();
+    const art = track?.album?.image?.url;
+    const theme = useTheme(o, art);
+    useHotkeys(o, !!track && isDeviceActive);
 
     useEffect(() => {
         setShouldHide(false);
-        if (!isPlaying) {
-            const timeout = setTimeout(() => setShouldHide(true), 1000 * 60 * 5);
+        if (!isPlaying && o.idle) {
+            const timeout = setTimeout(() => setShouldHide(true), 1000 * 60 * o.idle);
             return () => clearTimeout(timeout);
         }
-    }, [isPlaying]);
+    }, [isPlaying, o.idle]);
 
     const { alwaysShow } = settings.use(["alwaysShow"]);
     const hasSpotifyAccount = useStateFromStores([ConnectedAccountsStore], () =>
@@ -461,14 +523,38 @@ export function Player() {
     if (!track || !isDeviceActive || shouldHide)
         return alwaysShow && hasSpotifyAccount ? <IdlePlayer /> : null;
 
+    if (minimized) return (
+        <div id={cl("player")} className="scp-mini" style={theme}>
+            <button type="button" title="Restore player" aria-label="Restore player" onClick={() => setMinimized(false)}>
+                {art && <img src={art} alt="" />}
+                <span>{track.name}</span>
+                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M3 10l5-5 5 5" stroke="currentColor" strokeWidth="2" fill="none" />
+                </svg>
+            </button>
+        </div>
+    );
+
     const exportTrackImageStyle = {
+        ...theme,
         "--vc-spotify-plus-track-image": `url(${track?.album?.image?.url || ""})`,
     } as React.CSSProperties;
 
     return (
-        <div id={cl("player")} style={exportTrackImageStyle}>
+        <div id={cl("player")} style={exportTrackImageStyle} data-layout={o.layout} data-fade={o.smooth}
+            data-tinted={o.palette !== "Spotify"}>
+            {(o.blur || o.gradient) && <div key={o.smooth ? art : "tint"} className="scp-backdrop"
+                data-blur={o.blur && !!art} data-tint={o.gradient} />}
+            <button type="button" className={classes(cl("button"), "scp-settings-button", "scp-minimize")}
+                aria-label="Minimize player" title="Minimize player" onClick={() => setMinimized(true)}>
+                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M2 8h12" stroke="currentColor" strokeWidth="2" />
+                </svg>
+            </button>
             <BrowserButtons className={cl("browser-corner")} />
             <Info track={track} />
+            {o.bars && isPlaying && <div className="scp-bars" aria-hidden><i /><i /><i /><i /></div>}
+            {(o.album || o.device || o.upcoming || o.year || o.explicit) && <Details track={track} />}
             <SpotifySeekBar />
             <Controls privacy={privacy} />
             <VolumeControl />
