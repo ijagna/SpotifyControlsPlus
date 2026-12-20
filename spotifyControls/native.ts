@@ -208,7 +208,7 @@ export async function desktopConnect(_: IpcMainInvokeEvent, account: string, tar
     if (queueOp && (target || !["read", "jump", "remove", "move", "next"].includes(queueOp.kind)
         || JSON.stringify(queueOp).length > 4096)) return null;
     const write = !!target || (!!queueOp && queueOp.kind !== "read");
-    if (!bridge || jobs.filter(j => j.write === write).length >= (write ? 4 : 3) || typeof account !== "string" || !account || account.length > 256
+    if (!canSend() || (!write && !online() && !listener) || jobs.filter(j => j.write === write).length >= (write ? 4 : 3) || typeof account !== "string" || !account || account.length > 256
         || typeof target !== "string" || target.length > 512) return null;
     return new Promise<DesktopInfo | null>(resolve => {
         const id = randomBytes(16).toString("hex");
@@ -249,6 +249,51 @@ function deliver() {
 // Only the paired local extension can receive or acknowledge commands.
 // Each response is signed for one client nonce, even if another process takes the port.
 
+let monitor: ReturnType<typeof setInterval> | undefined;
+let activeKey: string | undefined;
+let lastContact = 0;
+let startedAt = 0;
+let portError = false;
+let issue = "disabled";
+const history: { time: number; state: string; }[] = [];
+
+function online() {
+    const age = Date.now() - lastContact;
+    return !!bridge && !!lastContact && age >= 0 && age < 27000;
+}
+
+function record(state: string) {
+    if (issue === state) return;
+    issue = state;
+    history.unshift({ time: Date.now(), state });
+    history.length = Math.min(5, history.length);
+}
+
+// No process list or network discovery. Only inspect the applied extension on this PC.
+function inspectBridge() {
+    if (!monitor) return;
+    if (online()) return record("connected");
+    function unavailable(reason: string) {
+        if (bridge) closeBridge();
+        record(reason);
+    }
+    const path = join(app.getPath("appData"), "Spotify", "Apps", "xpui", "extensions", "vc-speaker.js");
+    let key: string | undefined;
+    try {
+        if (!existsSync(path)) return unavailable("missing");
+        key = readFileSync(path, "utf8").match(/const pairingKey = "([a-f0-9]{64})"/)?.[1];
+    } catch { return unavailable("unreadable"); }
+    if (!key) return unavailable("unpaired");
+    if (bridge && activeKey !== key) closeBridge();
+    if (!bridge) startBridge(key);
+    record(portError ? "busy" : "waiting");
+}
+
+export function connectionStatus(_: IpcMainInvokeEvent, retry = false) {
+    if (retry === true || (issue === "connected" && !online())) inspectBridge();
+    return { state: online() ? "connected" : issue, lastContact, history: history.slice() };
+}
+
 let playbackSerial = 0;
 const playbackListeners = new Set<() => void>();
 
@@ -265,26 +310,39 @@ export async function waitForPlayback(_: IpcMainInvokeEvent, after: number) {
             playbackListeners.add(finish);
         });
     }
-    return { serial: playbackSerial, connected: !!listener };
+    return { serial: playbackSerial, connected: online() };
 }
 
 export function speakerBridge(_: IpcMainInvokeEvent, enabled: boolean) {
     if (!enabled) {
-        listener?.("");
-        clearJobs();
-        clearTransport();
-        pending?.finish(false);
-        volume?.finish(false);
-        bridge?.close();
-        bridge?.closeAllConnections();
-        bridge = undefined;
+        clearInterval(monitor);
+        monitor = undefined;
+        closeBridge();
+        portError = false;
+        record("disabled");
         return;
     }
-    if (bridge || process.platform !== "win32") return;
-    const path = join(app.getPath("appData"), "Spotify", "Apps", "xpui", "extensions", "vc-speaker.js");
-    if (!existsSync(path)) return;
-    const key = readFileSync(path, "utf8").match(/const pairingKey = "([a-f0-9]{64})"/)?.[1];
-    if (!key) return;
+    if (monitor || process.platform !== "win32") return;
+    monitor = setInterval(inspectBridge, 15000);
+    inspectBridge();
+}
+
+function closeBridge() {
+    listener?.("");
+    clearJobs();
+    clearTransport();
+    pending?.finish(false);
+    volume?.finish(false);
+    bridge?.close();
+    bridge?.closeAllConnections();
+    bridge = undefined;
+    activeKey = undefined;
+    lastContact = 0;
+}
+
+function startBridge(key: string) {
+    startedAt = Date.now();
+    activeKey = key;
     const sign = (text: string) => createHmac("sha256", key).update(text).digest("hex");
     const used = new Map<string, number>();
     const server = createServer((req, res) => {
@@ -297,6 +355,8 @@ export function speakerBridge(_: IpcMainInvokeEvent, enabled: boolean) {
             res.writeHead(403).end();
             return;
         }
+        lastContact = now;
+        record("connected");
         used.set(match[1], Number(match[2]));
         res.setHeader("Access-Control-Allow-Origin", spotifyOrigin);
         res.setHeader("Cache-Control", "no-store");
@@ -363,30 +423,43 @@ export function speakerBridge(_: IpcMainInvokeEvent, enabled: boolean) {
         const timer = setTimeout(() => send(""), 20000);
         res.once("close", () => {
             clearTimeout(timer);
-            if (listener === send) listener = undefined;
+            // Normal responses clear listener in send(). A dropped wait means the client left.
+            if (listener === send) {
+                listener = undefined;
+                lastContact = 0;
+                startedAt = 0;
+                record("waiting");
+            }
         });
         listener = send;
         deliver();
     });
     server.maxConnections = 8;
+    server.once("listening", () => {
+        if (bridge !== server) return;
+        portError = false;
+        if (!online()) record("waiting");
+    });
     server.on("error", () => {
         if (bridge !== server) return;
-        bridge = undefined;
-        listener?.("");
-        clearJobs();
-        clearTransport();
-        pending?.finish(false);
-        volume?.finish(false);
+        portError = true;
+        closeBridge();
+        record("busy");
     });
     bridge = server;
     server.listen(43829, "127.0.0.1");
+}
+
+// Allow the first handshake, but never leave commands queued for an absent client.
+function canSend() {
+    return !!bridge && (online() || (!lastContact && Date.now() - startedAt < 3500));
 }
 
 export async function selectSpeakerSong(event: IpcMainInvokeEvent, context: string, track?: string) {
     if (pending || transport.length || typeof context !== "string" || !/^spotify:(track|playlist|album):[a-zA-Z0-9]{22}$/.test(context)
         || (track !== undefined && (typeof track !== "string" || !/^spotify:track:[a-zA-Z0-9]{22}$/.test(track)))) return false;
     speakerBridge(event, true);
-    if (!bridge) return false;
+    if (!canSend()) return false;
     volume?.finish(false);
     return new Promise<boolean>(resolve => {
         const id = randomBytes(16).toString("hex");
@@ -409,7 +482,7 @@ export async function speakerVolume(event: IpcMainInvokeEvent, percent: number, 
         || typeof name !== "string" || !name || name.length > 256
         || typeof trackId !== "string" || !/^[a-zA-Z0-9]{22}$/.test(trackId)) return false;
     speakerBridge(event, true);
-    if (!bridge) return false;
+    if (!canSend()) return false;
     volume?.finish(false);
     return new Promise<boolean>(resolve => {
         const id = randomBytes(16).toString("hex");
@@ -446,7 +519,7 @@ export async function restrictedPlayback(event: IpcMainInvokeEvent, action: stri
         default: return false;
     }
     speakerBridge(event, true);
-    if (!bridge) return false;
+    if (!canSend()) return false;
     return new Promise<boolean>(resolve => {
         const id = randomBytes(16).toString("hex");
         const message = JSON.stringify({ id, action, value, name, trackId, expires: Date.now() + 1800 });
