@@ -4,6 +4,9 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+import { plugins } from "@api/PluginManager";
+import { MainSettingsIcon } from "@components/Icons";
+import { openPluginModal } from "@components/settings";
 import { classNameFactory } from "@utils/css";
 import { copyWithToast, insertTextIntoChatInputBox } from "@utils/discord";
 import { classes, sleep } from "@utils/misc";
@@ -11,6 +14,8 @@ import type { PluginNative } from "@utils/types";
 import { React, ReactDOM, showToast, Tooltip, useEffect, useRef, useState, useStateFromStores } from "@webpack/common";
 
 import { settings } from ".";
+import { useOptions, useTheme } from "./Appearance";
+import { middleClick, Ordered } from "./Extras";
 import { Devices } from "./Devices";
 import { playlistChanged } from "./Heart";
 import { options } from "./Privacy";
@@ -153,7 +158,7 @@ function UpNext() {
                             cursor: item?.entry ? (line == null ? "grab" : "grabbing") : undefined,
                             touchAction: item?.entry ? "none" : undefined,
                             opacity: line != null && drag.current?.source === i ? 0.55 : undefined,
-                            boxShadow: line === i ? "inset 0 2px #1db954" : line === queue.items.length && i === line - 1 ? "inset 0 -2px #1db954" : undefined
+                            boxShadow: line === i ? "inset 0 2px var(--scp-accent)" : line === queue.items.length && i === line - 1 ? "inset 0 -2px var(--scp-accent)" : undefined
                         }}
                         onPointerDown={e => {
                             if (e.button || !e.isPrimary || busy) return;
@@ -196,7 +201,7 @@ function UpNext() {
                             if (suppressClick.current && item && anchor?.entry && target !== i)
                                 void edit(item, anchor, target > i);
                         }}
-                        onContextMenu={e => item && openActions(e, item)}
+                        onAuxClick={e => item && middleClick(e, item)} onContextMenu={e => item && openActions(e, item)}
                         onClick={e => {
                             if (!item || drag.current || (e.detail && suppressClick.current)) return;
                             if (item.entry) void edit(item);
@@ -267,7 +272,7 @@ function TrackList({ selected, onBack, onPlay }: {
                     <button
                         key={t.uri + i}
                         className={cl("browser-row")}
-                        onContextMenu={e => openActions(e, kind === "album" ? { ...t, album: item } : t)} onClick={() => onPlay(item.uri, t.uri)}
+                        onAuxClick={e => middleClick(e, t)} onContextMenu={e => openActions(e, kind === "album" ? { ...t, album: item } : t)} onClick={() => onPlay(item.uri, t.uri)}
                     >
                         <span className={cl("browser-row-title")}>{t.name}</span>
                         <span className={cl("browser-row-sub")}>{t.artists?.map(a => a.name).join(", ")}</span>
@@ -397,7 +402,7 @@ function PlaylistMatches({ playlists, query, play }: {
             </div>
             {failed > 0 && <div className={cl("browser-note")}>Couldn't read {failed} of your playlists.</div>}
             {matches.slice(0, limit).map(({ playlist, track }) => (
-                <button key={playlist.id + track.uri} className={cl("browser-row")} onContextMenu={e => openActions(e, track)}
+                <button key={playlist.id + track.uri} className={cl("browser-row")} onAuxClick={e => middleClick(e, track)} onContextMenu={e => openActions(e, track)}
                     title={track.name + " · " + playlist.name} onClick={() => play(playlist.uri, track.uri)}>
                     <Art images={playlist.images} />
                     <span className={cl("match")}>
@@ -562,6 +567,8 @@ function Actions({ song, back }: { song: PlaylistTrack | null; back(): void; }) 
     </>;
 }
 
+const lastMenu = new Map<string, { selected: Selected | null; query: string; }>();
+
 function Panel({ anchor, mode, onClose, initial }: { initial: PlaylistTrack | null; anchor: HTMLElement | null; mode: Mode; onClose(): void; }) {
     const [song, setSong] = useState<PlaylistTrack | null | undefined>(mode === "actions" ? initial : undefined);
     const [refresh, bump] = useState(0);
@@ -575,8 +582,16 @@ function Panel({ anchor, mode, onClose, initial }: { initial: PlaylistTrack | nu
     const activeAccount = useStateFromStores([SpotifyStore], () => SpotifyStore.playlistAccount());
     const [originalAccount] = useState(activeAccount);
     useEffect(() => { if (activeAccount !== originalAccount) onClose(); }, [activeAccount]);
-    const [selected, setSelected] = useState<Selected | null>(null);
-    const [query, setQuery] = useState("");
+    const o = useOptions();
+    const theme = useTheme(o, SpotifyStore.track?.album?.image?.url);
+    const key = originalAccount + ":" + mode;
+    const remember = o.rememberMenu && !!originalAccount && (mode === "playlists" || mode === "search");
+    const [selected, setSelected] = useState<Selected | null>(() => remember ? lastMenu.get(key)?.selected ?? null : null);
+    const [query, setQuery] = useState(() => remember ? lastMenu.get(key)?.query ?? "" : "");
+    useEffect(() => {
+        if (remember) lastMenu.set(key, { selected, query });
+        else lastMenu.delete(key);
+    }, [remember, selected, query, key]);
     const [results, setResults] = useState<{ tracks: PlaylistTrack[]; albums: Album[]; } | null>(null);
     const [error, setError] = useState<string | null>(null);
 
@@ -638,14 +653,18 @@ function Panel({ anchor, mode, onClose, initial }: { initial: PlaylistTrack | nu
         SpotifyStore.playContext(contextUri, trackUri)
             .then(onClose)
             .catch(e => setError(e?.message === "No Spotify device found" ? NO_DEVICE
-                : e?.message === "Speaker bridge unavailable" ? "Check Spotify desktop and the paired Spicetify extension." : "Couldn't start playback"));
+                : e?.message === "Speaker bridge unavailable" ? "Open Spotify desktop or check Plus settings → Connection." : "Couldn't start playback"));
     };
 
     const searching = query.trim().length > 0;
     const label = mode === "playlists" ? "Search songs in your playlists" : "Search songs and albums";
 
     return (
-        <div ref={panelRef} className={cl("browser")} style={style}>
+        <div ref={panelRef} className={cl("browser")} style={{
+                ...style, ...theme, "--scp-rows": o.queueRows,
+                ...(o.width ? { width: Math.min(innerWidth - 16, Math.max(225, o.width)), left: Math.max(8, Math.min(Number(style.left) || 8, innerWidth - Math.max(225, o.width) - 8)) } : {}),
+                ...(o.height ? { maxHeight: Math.min(Math.max(160, o.height), innerHeight - Number(style.bottom ?? 0) - 8) } : {})
+            } as React.CSSProperties}>
             {song !== undefined ? <Actions song={song} back={() => {
                 if (mode === "actions") onClose();
                 else {
@@ -683,7 +702,7 @@ function Panel({ anchor, mode, onClose, initial }: { initial: PlaylistTrack | nu
                                     <button
                                         key={t.uri}
                                         className={cl("browser-row")}
-                                        onContextMenu={e => openActions(e, t)} onClick={() => t.album ? play(t.album.uri, t.uri) : play(t.uri)}
+                                        onAuxClick={e => middleClick(e, t)} onContextMenu={e => openActions(e, t)} onClick={() => t.album ? play(t.album.uri, t.uri) : play(t.uri)}
                                     >
                                         <span className={cl("browser-row-title")}>{t.name}</span>
                                         <span className={cl("browser-row-sub")}>{t.artists?.map(a => a.name).join(", ")}</span>
@@ -718,6 +737,7 @@ function Panel({ anchor, mode, onClose, initial }: { initial: PlaylistTrack | nu
 }
 
 export function BrowserButtons({ className }: { className?: string; }) {
+    const o = useOptions();
     const [mode, setMode] = useState<Mode | null>(null);
     useEffect(() => {
         const devices = () => {
@@ -759,16 +779,19 @@ export function BrowserButtons({ className }: { className?: string; }) {
         }}
             onMouseEnter={() => clearTimeout(timer.current)}
             onMouseLeave={() => {
-                if (preview) timer.current = setTimeout(() => setMode(null), 350);
+                if (preview) timer.current = setTimeout(() => setMode(null), o.closeDelay);
             }}>
+            <Ordered row={0}>
             <button className={cl("button")} aria-label="Up next" aria-expanded={mode === "queue"}
                 onMouseEnter={() => {
                     if (!mode) {
-                        setPreview(true);
-                        setMode("queue");
+                        const open = () => { setPreview(true); setMode("queue"); };
+                        if (o.queueHover) timer.current = setTimeout(open, o.queueHover);
+                        else open();
                     }
                 }}
-                onClick={() => toggle("queue")}>
+                onMouseLeave={() => { if (!preview) clearTimeout(timer.current); }}
+                onClick={() => { clearTimeout(timer.current); toggle("queue"); }}>
                 <Icon d="M3 5h18v2H3zm0 6h10v2H3zm0 6h10v2H3zm13-7v10l7-5z" className={cl("button-icon")} />
             </button>
             <Tooltip text="Browse playlists">
@@ -797,6 +820,17 @@ export function BrowserButtons({ className }: { className?: string; }) {
                     </button>
                 )}
             </Tooltip>
+            </Ordered>
+            <button type="button" className={classes(cl("button"), "scp-settings-button")}
+                title="Customize SpotifyControlsPlus" aria-label="Customize SpotifyControlsPlus"
+                onClick={() => {
+                    clearTimeout(timer.current);
+                    setPreview(false);
+                    setMode(null);
+                    openPluginModal(plugins.SpotifyControlsPlus);
+                }}>
+                <MainSettingsIcon width={16} height={16} />
+            </button>
             {mode && ReactDOM.createPortal(
                 <Panel initial={initial} key={mode} anchor={wrapRef.current} mode={mode} onClose={() => setMode(null)} />,
                 document.body
@@ -806,13 +840,15 @@ export function BrowserButtons({ className }: { className?: string; }) {
 }
 
 export function IdlePlayer() {
+    const o = useOptions();
+    const theme = useTheme(o);
     const [error, setError] = useState(false);
 
     return (
-        <div id="vc-spotify-plus-player" className={cl("idle")}>
+        <div id="vc-spotify-plus-player" className={cl("idle")} style={theme}>
             <span className={cl("idle-label")}>{error ? "No Spotify device found" : "Nothing playing"}</span>
             <div className={cl("idle-buttons")}>
-                <Tooltip text="Play">
+                {!o.hidden.includes("Play") && <Tooltip text="Play">
                     {tooltipProps => (
                         <button
                             {...tooltipProps}
@@ -826,11 +862,11 @@ export function IdlePlayer() {
                             <Icon d={PLAY_PATH} className={cl("button-icon")} />
                         </button>
                     )}
-                </Tooltip>
-                <button className={cl("button")} aria-label="Connect to a device" title="Connect to a device"
+                </Tooltip>}
+                {!o.hidden.includes("Devices") && <button className={cl("button")} aria-label="Connect to a device" title="Connect to a device"
                     onClick={() => window.dispatchEvent(new Event("vc-spotify-plus-devices"))}>
                     <Icon d="M4 9v6h4l5 4V5L8 9zm12 0v6a4 4 0 0 0 0-6zm2-4v2a6 6 0 0 1 0 10v2a8 8 0 0 0 0-14z" />
-                </button>
+                </button>}
                 <BrowserButtons className={cl("idle-buttons")} />
             </div>
         </div>
