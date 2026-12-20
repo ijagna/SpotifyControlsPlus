@@ -22,7 +22,7 @@ import ErrorBoundary from "@components/ErrorBoundary";
 import { Devs } from "@utils/constants";
 import definePlugin, { OptionType, type PluginNative } from "@utils/types";
 
-import { HeartSettings } from "./Heart";
+import { type Options, Preferences } from "./Appearance";
 import hoverOnlyStyle from "./hoverOnly.css?managed";
 import { Player } from "./PlayerComponent";
 
@@ -41,6 +41,7 @@ if (stock && !plugins.SpotifyControlsPlus && ("heartPlaylists" in stock || "priv
 }
 
 export const settings = definePluginSettings({
+    appearance: { type: OptionType.CUSTOM, default: {} as Partial<Options> },
     heartPlaylists: {
         type: OptionType.CUSTOM,
         default: {} as Record<string, { id: string; name: string; }>
@@ -92,7 +93,7 @@ export default definePlugin({
     tags: ["Media", "Activity"],
     authors: [Devs.Ven, Devs.afn, Devs.KraXen72, Devs.Av32000, Devs.nin0dev],
     settings,
-    settingsAboutComponent: HeartSettings,
+    settingsAboutComponent: Preferences,
     patches: [
         {
             find: "getActiveSocketAndDevice(){",
