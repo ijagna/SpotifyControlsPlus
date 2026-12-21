@@ -6,6 +6,16 @@
     const key = await crypto.subtle.importKey("raw", bytes(pairingKey), {name:"HMAC",hash:"SHA-256"}, false, ["sign"]);
     const sign = async text => hex(await crypto.subtle.sign("HMAC", key, bytes(text)));
     const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+    async function bounded(result, ms) {
+        let timer;
+        try {
+            return await Promise.race([result, new Promise((_, reject) => {
+                timer = setTimeout(() => reject(Error("Timeout")), ms);
+            })]);
+        } finally {
+            clearTimeout(timer);
+        }
+    }
     async function request(action, body) {
         const nonce = hex(crypto.getRandomValues(new Uint8Array(16)));
         const route = nonce + "/" + Date.now() + "/" + action;
@@ -139,13 +149,12 @@
         const api = Platform?.PlaybackAPI;
         if (!Number.isInteger(percent) || percent < 0 || percent > 100 || !name ||
             !Number.isFinite(expires) || Date.now() > expires || !api?.getVolume) return false;
-        const level = await api.getVolume();
+        const level = await bounded(api.getVolume(), Math.max(0, expires - Date.now()));
         const device = Platform.ConnectAPI?.getActiveDevice?.();
         if (Date.now() > expires || api._isLocal !== false || device?.isSelf || device?.supportsVolume === false ||
             !Number.isFinite(level) || level < 0 || level > 1 || (device?.name && device.name !== name) ||
             Player.data?.item?.uri !== "spotify:track:" + trackId) return false;
-        Player.setVolume(percent / 100);
-        return true;
+        return (await bounded(Player.setVolume(percent / 100), Math.max(0, expires - Date.now()))) !== false;
     }
     async function transport({action, value, name, trackId, expires}) {
         const {Platform, Player} = window.Spicetify;
@@ -179,7 +188,7 @@
             }
             default: return false;
         }
-        return await Promise.race([Promise.resolve(result).then(v => v !== false), delay(2000).then(() => false)]);
+        return (await bounded(result, 2000)) !== false;
     }
     // Events cover track and play state. Sampling catches remote seeks and mixer changes.
     let previous, pendingChange = false, sending = false, nextSend = 0;
@@ -256,9 +265,7 @@
             let ok = false;
             try {
                 const options = track ? {skipTo:{uri:track}} : {};
-                await Promise.race([player.playUri(context, {featureIdentifier:context.split(":")[1],referrerIdentifier:"other"},options),
-                    delay(5500).then(()=>{throw Error("Timeout");})]);
-                ok = true;
+                ok = (await bounded(player.playUri(context, {featureIdentifier:context.split(":")[1],referrerIdentifier:"other"},options), 5500)) !== false;
             } catch {}
             await request(id + (ok ? "-1" : "-0"));
         } catch {
