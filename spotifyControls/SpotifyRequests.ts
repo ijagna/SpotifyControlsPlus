@@ -15,6 +15,7 @@ export function request(account: string, key: string | null, send: () => Promise
     const until = cooldown.get(account) ?? 0;
     if (until > Date.now()) return Promise.reject(Object.assign(new Error("Spotify rate limit"), { status: 429, retryAt: until }));
     const id = JSON.stringify([account, key]);
+    if (until) cooldown.delete(account);
     if (key && pending.has(id)) return pending.get(id)!;
     // Bound even a Discord request that never settles. Never replay a write.
     let timer: ReturnType<typeof setTimeout>;
@@ -22,11 +23,14 @@ export function request(account: string, key: string | null, send: () => Promise
         timer = setTimeout(() => reject(new Error("Spotify request timed out")), key ? 10000 : 15000);
     });
     const result = Promise.race([Promise.resolve().then(send), timeout]).catch(e => {
-        if (e?.status === 429) {
-            const retryAt = Math.max(cooldown.get(account) ?? 0, Date.now() + retryDelay(e.headers ?? e.response?.headers));
+        const status = e?.status ?? e?.response?.status;
+        if (status === 429) {
+            const retryAt = Math.max(cooldown.get(account) ?? 0, Date.now() + retryDelay(e.response?.headers ?? e.headers));
             cooldown.set(account, retryAt);
             throw Object.assign(new Error("Spotify rate limit"), { status: 429, retryAt });
         }
+        if (status && !e.status)
+            throw Object.assign(new Error("Spotify request failed"), { status, body: e.response.body, cause: e });
         throw e;
     }).finally(() => { clearTimeout(timer); if (key) pending.delete(id); });
     if (key) pending.set(id, result);
