@@ -43,16 +43,17 @@ let last: boolean | undefined;
 let desired = false;
 let revision = 0;
 
-async function apply(account: Connection) {
+async function apply() {
     if (writing) return;
     writing = true;
     try {
-        while (account.id === accountId && desired !== last) {
+        while (accountId && desired !== last) {
+            const target = accountId;
             const value = desired;
             const version = revision;
             try {
-                await actions.setShowActivity("spotify", account.id, value);
-                if (account.id === accountId) last = value;
+                await actions.setShowActivity("spotify", target, value);
+                if (target === accountId) last = value;
             } catch {
                 showToast({ text: "Spotify status update failed. Check your eye setting." });
                 if (version === revision) break;
@@ -71,14 +72,18 @@ export function canSharePlayback(id: string, trackId: string) {
 export function usePrivacy(track: Track | null) {
     const { privateItems, automaticPrivacy, showUnfiltered } = settings.use(["privateItems", "automaticPrivacy", "showUnfiltered"]);
     const id = useStateFromStores([accounts], () => accounts.getAccounts().find(a => a.type === "spotify" && !a.revoked)?.id);
-    const visible = useStateFromStores([accounts], () => accounts.getAccounts().find(a => a.id === id)?.showActivity);
+    const visible = useStateFromStores([accounts], () => accounts.getAccounts().find(a => a.type === "spotify" && a.id === id && !a.revoked)?.showActivity);
     const key = track?.id ?? "";
     const match = automaticPrivacy && track ? options(asSong(track)).find(i => privateItems[i.key]) : undefined;
     const [tick, update] = useState(0);
 
     useEffect(() => {
-        const account = accounts.getAccounts().find(a => a.id === id && !a.revoked);
-        if (!account || visible == null) return;
+        const account = accounts.getAccounts().find(a => a.type === "spotify" && a.id === id && !a.revoked);
+        if (!account || visible == null) {
+            accountId = "";
+            override = undefined;
+            return;
+        }
         if (accountId !== account.id) {
             accountId = account.id;
             last = visible;
@@ -95,7 +100,7 @@ export function usePrivacy(track: Track | null) {
         }
         desired = key ? override ?? (settings.store.showUnfiltered && !match) : visible;
         revision++;
-        void apply(account);
+        void apply();
     }, [key, id, visible, match?.key, showUnfiltered, tick]);
 
     function toggle() {
