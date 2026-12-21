@@ -51,6 +51,10 @@ new Function("require","exports",code)(id=>id==="electron"?{app:{getPath:()=>"te
     api._isLocal=false;
     assert.deepEqual(await Promise.all([send(44),send(43)]),[false,true]);
     assert.deepEqual(levels,[.45,.43]);
+    api.getVolume = () => new Promise(() => {});
+    assert.equal(await send(30), false);
+    api.getVolume = async () => .43;
+    assert.equal(await send(32), true, "hung volume read must not stall later commands");
     console.log("Remote volume, local guard, target check and rapid slider changes passed");
     const actions=[];
     for (const key of ["resume","pause","skipToNext","skipToPrevious","seekTo","setShuffle","setRepeat"])
