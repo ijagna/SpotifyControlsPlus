@@ -9,7 +9,7 @@ function load(file, imports) {
     return out;
 }
 const requests = load("SpotifyRequests.ts", {});
-let answer, calls = [];
+let answer, calls = [], errors = [];
 const handler = method => async (account, token, params) => {
     calls.push({ method, ...params });
     return answer(params);
@@ -17,6 +17,7 @@ const handler = method => async (account, token, params) => {
 let presence, cold=true;
 const events = [];
 const store = load("SpotifyStore.ts", {
+    showToast: t => errors.push(t.text),
     FluxDispatcher: { dispatch(event) {
         events.push(event);
         presence = event.track && {track:event.track,startTime:Date.now()-event.position};
@@ -40,6 +41,24 @@ const store = load("SpotifyStore.ts", {
     assert.equal(store.device,null);
     assert.equal(events.length,0);
     stopIdle();
+    // The visible player and hotkey use setPlaying, not the idle strip's resume button.
+    answer = p => {
+        if (p.url.endsWith("/devices")) return {body:{devices:[{id:"PC",type:"Computer",is_active:false}]}};
+        if (!p.query?.device_id) throw {status:404};
+        return {status:204};
+    };
+    store.setPlaying(true);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(errors, []);
+    assert.ok(calls.at(-1).url.endsWith("/play"));
+    assert.equal(calls.at(-1).query.device_id, "PC");
+    await store.setVolume(38);
+    assert.deepEqual(calls.at(-1).query, {volume_percent:38,device_id:"PC"});
+    await store.next();
+    assert.ok(calls.at(-1).url.endsWith("/next"));
+    assert.equal(calls.at(-1).query.device_id,"PC");
+    console.log("Remembered track: play, volume and skip target idle PC");
+
     delete global.VencordNative;
     calls=[];
     const item = { uri: "spotify:track:1" };
@@ -170,6 +189,25 @@ const store = load("SpotifyStore.ts", {
     assert.equal(selections.length,2);
     assert.equal(commands.length,4);
     console.log("Restricted controls and speaker change safeguards passed");
+    store.device = { id:"pc", is_active:true };
+    const beforeRetry = commands.length;
+    answer = p => {
+        if (p.url.endsWith("/seek")) throw {status:403,body:{error:{message:"Restricted device"}}};
+        return {body:{...speaker,item:{...speaker.item,id:"replacement"}}};
+    };
+    await assert.rejects(store._req("put","/seek",{query:{position_ms:12000}}));
+    assert.equal(commands.length,beforeRetry,"never seek the replacement song");
+    console.log("Restricted playback fallback rejects a changed track");
+    store.device = { id:"pc",is_active:true };
+    let releaseVolume;
+    answer = () => new Promise(resolve => { releaseVolume = resolve; });
+    const level = store.volume;
+    const write = store.setVolume(89);
+    await new Promise(resolve => setImmediate(resolve));
+    store.device = { id:"other",is_active:true };
+    releaseVolume({status:204});
+    await write;
+    assert.equal(store.volume,level,"late volume cannot overwrite the new device");
     let wake = 0;
     store.device = { id:"PC",is_active:false };
     answer = () => { if (!wake++) throw {status:404}; return {status:204}; };
