@@ -22,7 +22,6 @@ import { Flex } from "@components/Flex";
 import { CopyIcon, EyeIcon, ImageIcon, LinkIcon, OpenExternalIcon } from "@components/Icons";
 import { Paragraph } from "@components/Paragraph";
 import { Span } from "@components/Span";
-import { debounce } from "@shared/debounce";
 import { classNameFactory } from "@utils/css";
 import { copyWithToast, openImageModal } from "@utils/discord";
 import { classes } from "@utils/misc";
@@ -136,7 +135,8 @@ function VolumeControl() {
 
     // Follow the slider while dragging; fall back to the store once Spotify confirms (or rejects) the change
     const [local, setLocal] = useState<number | null>(null);
-    useEffect(() => setLocal(null), [volume]);
+    const device = useStateFromStores([SpotifyStore], () => SpotifyStore.device?.id ?? SpotifyStore.device?.name);
+    useEffect(() => setLocal(null), [volume, device]);
 
     const pending = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
     useEffect(() => () => clearTimeout(pending.current), []);
@@ -257,14 +257,26 @@ function Controls({ privacy }: { privacy: Privacy; }) {
     );
 }
 
-const seek = debounce((v: number) => {
-    SpotifyStore.seek(v);
-});
+function useDelayedControl(send: (value: number) => void, trackId?: string) {
+    const timer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+    useEffect(() => () => clearTimeout(timer.current), [trackId]);
+    return (value: number) => {
+        clearTimeout(timer.current);
+        const account = SpotifyStore.playlistAccount();
+        const { id, name } = SpotifyStore.device ?? {};
+        timer.current = setTimeout(() => {
+            if (account !== SpotifyStore.playlistAccount() || id !== SpotifyStore.device?.id || name !== SpotifyStore.device?.name) return;
+            if (trackId !== undefined && trackId !== SpotifyStore.track?.id) return;
+            send(value);
+        }, 300);
+    };
+}
 
 function SpotifySeekBar() {
     const o = useOptions();
     const [tip, setTip] = useState<{ left: number; time: number } | null>(null);
-    const { duration } = SpotifyStore.track!;
+    const { duration, id } = SpotifyStore.track!;
+    const seek = useDelayedControl(v => SpotifyStore.seek(v), id);
 
     const [storePosition, isSettingPosition, isPlaying] = useStateFromStores(
         [SpotifyStore],
@@ -284,7 +296,7 @@ function SpotifySeekBar() {
 
             return () => clearInterval(interval);
         }
-    }, [storePosition, isSettingPosition, isPlaying]);
+    }, [id, storePosition, isSettingPosition, isPlaying]);
 
     const onChange = (v: number) => {
         if (isSettingPosition) return;
@@ -333,6 +345,7 @@ function SpotifySeekBar() {
 
 
 function AlbumContextMenu({ track }: { track: Track; }) {
+    const adjustVolume = useDelayedControl(v => SpotifyStore.setVolume(v).catch(SpotifyStore.reportError));
     const volume = useStateFromStores([SpotifyStore], () => SpotifyStore.volume);
 
     return (
@@ -369,7 +382,7 @@ function AlbumContextMenu({ track }: { track: Track; }) {
                         value={volume}
                         minValue={0}
                         maxValue={100}
-                        onChange={debounce((v: number) => SpotifyStore.setVolume(v).catch(SpotifyStore.reportError))}
+                        onChange={adjustVolume}
                     />
                 )}
             />
@@ -460,7 +473,7 @@ function Info({ track }: { track: Track; }) {
                         ))}
                     </Paragraph>
                 )}
-                {track.album.name && (
+                {track.album?.name && (
                     <Paragraph className={cl(["ellipoverflow", "secondary-song-info"])}>
                         <span className={cl("song-info-prefix")}>on&nbsp;</span>
                         <span
@@ -507,7 +520,7 @@ export function Player() {
             const timeout = setTimeout(() => setShouldHide(true), 1000 * 60 * o.idle);
             return () => clearTimeout(timeout);
         }
-    }, [isPlaying, o.idle]);
+    }, [isPlaying, o.idle, track?.id]);
 
     const { alwaysShow } = settings.use(["alwaysShow"]);
     const hasSpotifyAccount = useStateFromStores([ConnectedAccountsStore], () =>
