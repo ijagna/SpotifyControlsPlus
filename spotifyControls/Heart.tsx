@@ -63,6 +63,7 @@ async function save(account: string, dest: Destination, uri: string, liked: bool
     const native = VencordNative.pluginHelpers.SpotifyControlsPlus as PluginNative<typeof import("./native")>;
     checkAccount(account);
     const status = await native.playlistAction(account, "status");
+    checkAccount(account);
     if (status.error) throw new Error(status.error);
     if (!status.connected) {
         const login = await native.playlistAction(account, "connect");
@@ -195,7 +196,7 @@ export function Heart() {
             setStatus({ key, liked: !liked });
             showToast({ text: (liked ? "Removed from " : "Saved to ") + dest.name });
         } catch (e: any) {
-            showToast({ text: e?.status ? "Check playlist access in SpotifyControlsPlus settings." : e.message });
+            showToast({ text: e?.status ? "Check playlist access in SpotifyControlsPlus settings." : e?.message || "Couldn’t update playlist." });
         } finally {
             setBusy(false);
         }
