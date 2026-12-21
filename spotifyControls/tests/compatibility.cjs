@@ -33,6 +33,8 @@ const samples = [
 ];
 const id = "[a-zA-Z_$][a-zA-Z0-9_$]*";
 assert.equal(patches.length,samples.length);
+assert.equal(new RegExp(patches[2].replacement[1].match.source.replaceAll("\\i",id)).test("1202===x.statusCode"),false);
+assert.equal(new RegExp(patches[3].replacement[1].match.source.replaceAll("\\i",id)).test("artistsXfilter(s=>s.id)&&"),false);
 patches.forEach(({replacement},i)=>{
     for (const patch of [replacement].flat()){
         const re = new RegExp(patch.match.source.replaceAll("\\i",id));
