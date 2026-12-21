@@ -18,7 +18,7 @@ let retryAt = 0;
 function checkLimit(response: Response) {
     if (response.status === 429) {
         const seconds = Number(response.headers.get("retry-after"));
-        retryAt = Date.now() + (seconds > 0 ? seconds : 30) * 1000;
+        retryAt = Date.now() + (Number.isFinite(seconds) && seconds > 0 ? seconds : 30) * 1000;
     }
     if (Date.now() < retryAt) throw new Error("Spotify rate limit. Wait " + Math.ceil((retryAt - Date.now()) / 1000) + " seconds.");
 }
@@ -30,6 +30,7 @@ function forget() {
 }
 let expires = 0;
 let busy = false;
+let cancelLogin: (() => void) | undefined;
 
 function authorize(verifier: string) {
     const state = randomBytes(32).toString("hex");
@@ -53,8 +54,12 @@ function authorize(verifier: string) {
             res.end(code ? "Authorization received. Return to Discord to check the connection." : "Authorization cancelled.");
             finish(code);
         });
-        const timeout = setTimeout(() => finish(null), 180000);
+        const cancel = () => finish(null);
+        cancelLogin = cancel;
+        const timeout = setTimeout(cancel, 180000);
         function finish(code: string | null) {
+            if (cancelLogin !== cancel) return;
+            cancelLogin = undefined;
             clearTimeout(timeout);
             server.close();
             if (code) resolve(code);
@@ -62,6 +67,7 @@ function authorize(verifier: string) {
         }
         server.once("error", () => finish(null));
         server.listen(43821, "127.0.0.1", () => {
+            if (cancelLogin !== cancel) return;
             shell.openExternal("https://accounts.spotify.com/authorize?" + query).catch(() => finish(null));
         });
     });
@@ -315,6 +321,7 @@ export async function waitForPlayback(_: IpcMainInvokeEvent, after: number) {
 
 export function speakerBridge(_: IpcMainInvokeEvent, enabled: boolean) {
     if (!enabled) {
+        cancelLogin?.();
         clearInterval(monitor);
         monitor = undefined;
         closeBridge();
@@ -409,7 +416,10 @@ function startBridge(key: string) {
         if (match[3] !== "wait") {
             const id = match[3].slice(0, 32);
             const command = id === pending?.id ? pending : id === transport[0]?.id ? transport[0] : jobs.find(j => j.id === id) ?? volume;
-            if (command?.delivered && command.id === id) command.finish(match[3].endsWith("-1"));
+            if (command?.delivered && command.id === id) {
+                command.finish(match[3].endsWith("-1"));
+                deliver();
+            }
             res.writeHead(204).end();
             return;
         }
@@ -455,10 +465,9 @@ function canSend() {
     return !!bridge && (online() || (!lastContact && Date.now() - startedAt < 3500));
 }
 
-export async function selectSpeakerSong(event: IpcMainInvokeEvent, context: string, track?: string) {
+export async function selectSpeakerSong(_event: IpcMainInvokeEvent, context: string, track?: string) {
     if (pending || transport.length || typeof context !== "string" || !/^spotify:(track|playlist|album):[a-zA-Z0-9]{22}$/.test(context)
         || (track !== undefined && (typeof track !== "string" || !/^spotify:track:[a-zA-Z0-9]{22}$/.test(track)))) return false;
-    speakerBridge(event, true);
     if (!canSend()) return false;
     volume?.finish(false);
     return new Promise<boolean>(resolve => {
@@ -477,11 +486,10 @@ export async function selectSpeakerSong(event: IpcMainInvokeEvent, context: stri
 }
 
 // A slider change is short-lived. Never replay a backlog when Spotify reconnects.
-export async function speakerVolume(event: IpcMainInvokeEvent, percent: number, name: string, trackId: string) {
+export async function speakerVolume(_event: IpcMainInvokeEvent, percent: number, name: string, trackId: string) {
     if (pending || !Number.isInteger(percent) || percent < 0 || percent > 100
         || typeof name !== "string" || !name || name.length > 256
         || typeof trackId !== "string" || !/^[a-zA-Z0-9]{22}$/.test(trackId)) return false;
-    speakerBridge(event, true);
     if (!canSend()) return false;
     volume?.finish(false);
     return new Promise<boolean>(resolve => {
@@ -500,7 +508,7 @@ export async function speakerVolume(event: IpcMainInvokeEvent, percent: number, 
     });
 }
 
-export async function restrictedPlayback(event: IpcMainInvokeEvent, action: string, value: unknown, name: string, trackId: string) {
+export async function restrictedPlayback(_event: IpcMainInvokeEvent, action: string, value: unknown, name: string, trackId: string) {
     if (pending || transport.length >= 5 || typeof name !== "string" || !name || name.length > 256
         || typeof trackId !== "string" || !/^[a-zA-Z0-9]{22}$/.test(trackId)) return false;
     switch (action) {
@@ -518,7 +526,6 @@ export async function restrictedPlayback(event: IpcMainInvokeEvent, action: stri
             break;
         default: return false;
     }
-    speakerBridge(event, true);
     if (!canSend()) return false;
     return new Promise<boolean>(resolve => {
         const id = randomBytes(16).toString("hex");
