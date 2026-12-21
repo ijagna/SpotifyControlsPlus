@@ -92,23 +92,35 @@ export function Details({ track }: { track: Track; }) {
         if (!o.upcoming) return;
         let live = true, reading = false;
         let stamp = -1;
+        let retryAt = 0;
+        let mismatches = 0;
         const read = async () => {
-            if (!live || reading) return;
+            if (!live || reading || Date.now() < retryAt) return;
             reading = true;
             try {
                 const serial = IS_DISCORD_DESKTOP ? await (VencordNative.pluginHelpers.SpotifyControlsPlus as PluginNative<typeof import("./native")>)?.getQueueSerial?.() : 0;
-                if (!live || stamp === serial) return;
-                stamp = serial ?? 0;
+                if (!live || stamp === (serial ?? 0)) return;
                 const q = await SpotifyStore.liveQueue();
-                if (live && q.current === "spotify:track:" + track.id) setUpcoming(q.items[0]?.name ?? "");
-            } catch { if (live) setUpcoming(""); }
+                if (!live) return;
+                if (q.current !== "spotify:track:" + track.id) {
+                    retryAt = Date.now() + Math.min(30000, 5000 * ++mismatches);
+                    setUpcoming("");
+                    return;
+                }
+                mismatches = 0;
+                stamp = serial ?? 0;
+                setUpcoming(q.items[0]?.name ?? "");
+            } catch (e: any) {
+                retryAt = Math.max(Date.now() + 10000, e?.retryAt ?? 0);
+                if (live) setUpcoming("");
+            }
             finally { reading = false; }
         };
         void read();
         const timer = setInterval(read, 2500);
         return () => { live = false; clearInterval(timer); };
     }, [track.id, o.upcoming]);
-    const text = [o.device && device, o.album && (playlist || track.album.name), o.year && context?.year,
+    const text = [o.device && device, o.album && (playlist || track.album?.name), o.year && context?.year,
         o.explicit && context?.explicit && "Explicit", o.upcoming && upcoming && "Next · " + upcoming].filter(Boolean).join("  ·  ");
     return text ? <div className="scp-detail" title={text}>{text}</div> : null;
 }
