@@ -95,7 +95,7 @@ async function playback() {
 async function queue() {
     const src=fs.readFileSync("PlaylistBrowser.tsx","utf8");
     const transpile=s=>ts.transpile(s,{target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React});
-    const helpers=transpile(src.slice(src.indexOf("function compactTrack"),src.indexOf("window.addEventListener(\"vc-spotify-plus-playlist-changed")));
+    const helpers=transpile(src.slice(src.indexOf("function compactTrack"),src.indexOf("export function clearPlaylistCache")));
     const {compactTrack,cachePlaylist,playlistCache}=new Function(helpers+";return {compactTrack,cachePlaylist,playlistCache}")();
     const item=compactTrack({name:"Track",uri:"uri",album:{name:"Album",uri:"album",images:[1]},artists:[{id:"artist",name:"Name"}],large:[1]});
     assert.equal(item.artists[0].id,"artist");
