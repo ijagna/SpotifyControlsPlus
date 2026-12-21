@@ -115,7 +115,8 @@ export const SpotifyStore = proxyLazyWebpack(() => {
     function playbackError(e: any) {
         if (e?.speaker) return showToast({ text: e.speaker });
         showToast({ text: e?.status === 429 ? "Spotify rate limit. Try again later."
-            : e?.status === 403 ? "Spotify denied control on this device."
+            : e?.status === 401 ? "Spotify authorization expired. Check Discord Connections."
+                : e?.status === 403 ? "Spotify denied control on this device."
                 : e?.status === 404 ? "Spotify couldn’t find an active player." : "Spotify playback control unavailable." });
     }
 
@@ -200,13 +201,16 @@ export const SpotifyStore = proxyLazyWebpack(() => {
 
         setVolume(percent: number) {
             const revision = ++this.volumeRevision;
+            const account = this.playlistAccount();
+            const { id, name } = this.device ?? {};
             return this._req("put", "/volume", {
                 query: {
                     volume_percent: Math.round(percent)
                 }
 
             }).then(() => {
-                if (revision !== this.volumeRevision) return;
+                if (revision !== this.volumeRevision || account !== this.playlistAccount()
+                    || id !== this.device?.id || name !== this.device?.name) return;
                 this.volume = percent;
                 this.emitChange();
             }).catch(e => {
@@ -224,10 +228,15 @@ export const SpotifyStore = proxyLazyWebpack(() => {
             }).catch(playbackError);
         }
 
+        private shuffleRevision = 0;
+
         setShuffle(state: boolean) {
+            const revision = ++this.shuffleRevision;
+            const account = this.playlistAccount();
             this._req("put", "/shuffle", {
                 query: { state }
             }).then(() => {
+                if (revision !== this.shuffleRevision || account !== this.playlistAccount()) return;
                 this.shuffle = state;
                 this.emitChange();
             }).catch(playbackError);
@@ -253,8 +262,8 @@ export const SpotifyStore = proxyLazyWebpack(() => {
 
         linkedSocket() {
             const active = SpotifySocket?.getActiveSocketAndDevice?.()?.socket;
-            if (active) return active;
-            const linked = accounts?.getAccounts?.().find(a => a.type === "spotify" && !a.revoked);
+            if (active?.accountId) return active;
+            const linked = accounts?.getAccounts?.()?.find(a => a.type === "spotify" && !a.revoked);
             if (!linked) return;
             const socket = SpotifySocket?.vcLinkedSpotifySocket?.(linked.id)
                 ?? SpotifySocket?.getPlayableComputerDevices?.()?.find((d: any) => d.socket?.accountId === linked.id)?.socket;
@@ -318,9 +327,10 @@ export const SpotifyStore = proxyLazyWebpack(() => {
                     const response = await this._call("get", API_BASE);
                     failures = 0;
                     if (stopped || account !== this.playlistAccount() || revision !== this.revision) return;
-                    if (response.status === 204 || (response.body?.item && !response.body?.device?.is_active && !response.body.is_playing)) {
+                    const unsupported = response.body?.device?.is_active && ["ad", "episode"].includes(response.body.currently_playing_type);
+                    if (response.status === 204 || unsupported || (response.body?.item && !response.body?.device?.is_active && !response.body.is_playing)) {
                         // An idle desktop remembers its last track even when Connect has no active player.
-                        const info = await this.desktopInfo().catch(() => null);
+                        const info = unsupported ? null : await this.desktopInfo().catch(() => null);
                         if (stopped || account !== this.playlistAccount() || revision !== this.revision) return;
                         const id = /^spotify:track:([a-zA-Z0-9]{22})$/.exec(info?.track ?? "")?.[1];
                         if (id && info) {
@@ -335,8 +345,9 @@ export const SpotifyStore = proxyLazyWebpack(() => {
                                 return;
                             }
                         }
-                        if (!this.confirmedUntil && !this.remembered) return;
+                        if (!this.confirmedUntil && !this.remembered && !this.device?.is_active) return;
                         this.remembered = false;
+                        this.details = undefined;
                         this.confirmedUntil = 0;
                         this.isPlaying = false;
                         this.device = null;
@@ -370,7 +381,8 @@ export const SpotifyStore = proxyLazyWebpack(() => {
                 let serial = -1;
                 while (!stopped && native?.waitForPlayback) {
                     const event = await native.waitForPlayback(serial);
-                    if (stopped || typeof event?.serial !== "number") return;
+                    if (stopped) return;
+                    if (!Number.isFinite(event?.serial)) throw new Error("Invalid bridge update");
                     const changed = connected !== event.connected;
                     connected = event.connected;
                     if (serial >= 0 && (event.serial !== serial || changed) && !signal) {
@@ -426,8 +438,9 @@ export const SpotifyStore = proxyLazyWebpack(() => {
 
         applyPlayback(state: any, remembered = false) {
             const item = state?.item;
-            if ((!remembered && !state?.device?.is_active) || item?.type !== "track" || !item.id || !item.album || !item.artists?.length) return;
+            if ((!remembered && !state?.device?.is_active) || item?.type !== "track" || !item.id || !item.album || !Array.isArray(item.artists) || !item.artists.length || item.artists.some((artist: unknown) => !artist)) return;
             const changed = this.track?.id !== item.id;
+            if (remembered && changed) this.details = undefined;
             if (changed) this.track = {
                 id: item.id, name: item.name, duration: item.duration_ms, isLocal: !!item.is_local,
                 artists: item.artists,
@@ -437,7 +450,6 @@ export const SpotifyStore = proxyLazyWebpack(() => {
                 year: item.album.release_date?.slice(0, 4), explicit: !!item.explicit };
             this.remembered = remembered;
             this.device = remembered ? null : state.device;
-            if (remembered && this.speakerAccount) this.speakerUpdate++;
             if (!remembered) this.speakerAccount = state.device.is_restricted ? this.playlistAccount() : "";
             if (this.speakerAccount) this.speakerUpdate++;
             this.confirmedUntil = remembered ? 0 : Date.now() + (state.is_playing ? 7000 : 14000);
@@ -454,10 +466,10 @@ export const SpotifyStore = proxyLazyWebpack(() => {
 
         // Only wake an idle device if Spotify reports no active player.
         async _deviceId(): Promise<string | undefined> {
-            if (this.device?.id && !this.device.is_active) return this.device.id;
+            if (this.device?.id && !this.device.is_active && !this.device.is_restricted && !this.remembered) return this.device.id;
 
             const devices = (await this.fetchDevices(false)).filter(d => d.id && !d.is_restricted);
-            return (devices.find(d => d.is_active) ?? devices.find(d => d.type === "Computer") ?? devices[0])?.id ?? undefined;
+            return (devices.find(d => d.is_active) ?? devices.find(d => d.type === "Computer") ?? (this.remembered ? undefined : devices[0]))?.id ?? undefined;
         }
 
         async fetchDevices(includeDesktop = true): Promise<ConnectDevice[]> {
@@ -471,7 +483,7 @@ export const SpotifyStore = proxyLazyWebpack(() => {
             ]);
             if (account !== this.playlistAccount() || (!Array.isArray(res?.body?.devices) && !info?.devices.length))
                 throw new Error("Device list unavailable");
-            const list: ConnectDevice[] = res?.body?.devices?.filter(Boolean) ?? [];
+            const list: ConnectDevice[] = Array.isArray(res?.body?.devices) ? res.body.devices.filter(Boolean) : [];
             for (const d of info?.devices ?? []) {
                 const match = list.findIndex(w => !w.id?.startsWith("desktop:") &&
                     (w.id === d.id.slice(8) || (w.name === d.name && info?.devices.filter(v => v.name === d.name).length === 1)));
@@ -493,16 +505,7 @@ export const SpotifyStore = proxyLazyWebpack(() => {
         }
 
         async playActive(body?: object) {
-            const account = this.playlistAccount();
-            const data = body ? { body } : {};
-            try {
-                return await this._req("put", "/play", data);
-            } catch (e: any) {
-                if (e?.status !== 404) throw e;
-                const deviceId = await this._deviceId();
-                if (!deviceId || account !== this.playlistAccount()) throw e;
-                return this._req("put", "/play", { ...data, query: { device_id: deviceId } });
-            }
+            return this._req("put", "/play", body ? { body } : {});
         }
 
         resume() {
@@ -608,6 +611,9 @@ export const SpotifyStore = proxyLazyWebpack(() => {
         }
 
         async _req(method: "post" | "get" | "put", route: string, data: any = {}) {
+            const account = this.playlistAccount();
+            const trackId = this.track?.id;
+            const idleTrack = this.remembered ? trackId : undefined;
             const supported = IS_DISCORD_DESKTOP && !data.body && !data.query?.device_id
                 && ["/next", "/previous", "/play", "/pause", "/seek", "/shuffle", "/repeat", "/volume"].includes(route);
             try {
@@ -616,9 +622,23 @@ export const SpotifyStore = proxyLazyWebpack(() => {
                 try {
                     return await this._call(method, API_BASE + route, data);
                 } catch (e: any) {
+                    // A remembered song can show full controls before Connect has an active device.
+                    // Retry only an explicit rejection, never a timeout or an unconfirmed skip.
+                    if (e?.status === 404 && !data.query?.device_id && (route === "/play" || (idleTrack && supported && route !== "/pause"))) {
+                        if (!account || account !== this.playlistAccount()) throw e;
+                        const deviceId = await this._deviceId();
+                        if (!deviceId || account !== this.playlistAccount()
+                            || (idleTrack && (!this.remembered || this.track?.id !== idleTrack))) throw e;
+                        return await this._call(method, API_BASE + route, {
+                            ...data, query: { ...data.query, device_id: deviceId }
+                        });
+                    }
                     if (!supported || e?.status !== 403 || e.body?.error?.message !== "Restricted device") throw e;
+                    if (!account || account !== this.playlistAccount()) throw e;
                     const state = (await this._call("get", API_BASE)).body;
-                    if (!state?.device?.is_active || !state.device.is_restricted) throw e;
+                    if (account !== this.playlistAccount() || !state?.device?.is_active || !state.device.is_restricted) throw e;
+                    if (state.item?.type !== "track" || !state.item.id || state.item.id !== trackId || trackId !== this.track?.id)
+                        throw Object.assign(new Error(), { speaker: "Spotify player changed. Check the active device." });
                     this.applyPlayback(state);
                     return await this.controlSpeaker(route, data.query);
                 }
@@ -638,7 +658,7 @@ export const SpotifyStore = proxyLazyWebpack(() => {
             store.remembered = false;
             store.speakerAccount = "";
             store.revision++;
-            store.track = e.track;
+            store.track = e.track && Array.isArray(e.track.artists) && e.track.artists.every(Boolean) ? e.track : null;
             if (!store.device?.is_restricted || store.confirmedUntil <= Date.now() || e.device?.id) store.device = e.device ?? null;
             store.isPlaying = e.isPlaying ?? false;
             store.volume = e.volumePercent ?? 0;
@@ -649,8 +669,10 @@ export const SpotifyStore = proxyLazyWebpack(() => {
             store.emitChange();
         },
         SPOTIFY_SET_DEVICES({ devices }: { devices: Device[]; }) {
-            if (store.confirmedUntil > Date.now() && !devices.some(d => d.is_active)) return;
-            store.device = devices.find(d => d.is_active) ?? devices[0] ?? null;
+            if (!Array.isArray(devices)) return;
+            const active = devices.find(d => d?.is_active);
+            if (store.confirmedUntil > Date.now() && !active) return;
+            store.device = active ?? devices.find(Boolean) ?? null;
             store.emitChange();
         }
     });
