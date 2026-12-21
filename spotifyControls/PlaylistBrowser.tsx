@@ -112,11 +112,10 @@ function UpNext() {
                 failedStamp = stamp;
                 const q = await SpotifyStore.liveQueue();
                 failures = retryAt = 0;
-                if (!drag.current) serial = stamp ?? 0;
-                if (!cancelled && !drag.current) {
-                    setQueue(q);
-                    setError("");
-                }
+                if (cancelled || drag.current) return;
+                serial = stamp ?? 0;
+                setQueue(q);
+                setError("");
             } finally {
                 reading = false;
             }
@@ -124,7 +123,8 @@ function UpNext() {
         const update = () => refreshQueue()
             .catch(e => {
                 retryAt = Math.max(e?.retryAt ?? 0, Date.now() + Math.min(30000, 1500 * 2 ** Math.min(5, failures++)));
-                if (!cancelled) {
+                if (!cancelled && !drag.current) {
+                    serial = -1;
                     setQueue(null);
                     setError("Couldn't load queue. Try refreshing.");
                 }
@@ -237,6 +237,7 @@ function TrackList({ selected, onBack, onPlay }: {
     const load = (offset: number) => {
         if (loading.current) return;
         loading.current = true;
+        setError("");
         (kind === "album" ? SpotifyStore.fetchAlbumTracks(item.id, offset) : SpotifyStore.fetchPlaylistTracks(item.id, offset))
             .then((r: TrackPage) => {
                 if (!alive.current) return;
@@ -318,7 +319,9 @@ function cachePlaylist(key: string, version: string, tracks: PlaylistTrack[]) {
     playlistCache.set(key, { version, tracks });
 }
 
-window.addEventListener("vc-spotify-plus-playlist-changed", () => playlistCache.clear());
+export function clearPlaylistCache() {
+    playlistCache.clear();
+}
 
 function PlaylistMatches({ playlists, query, play }: {
     playlists: Playlist[];
@@ -433,6 +436,7 @@ function AddSong({ uri, title, back }: { uri: string; title: string; back(): voi
             if (!native?.playlistAction) return setMessage("Restart Discord desktop to enable playlist editing.");
             if (account !== SpotifyStore.playlistAccount()) return setMessage("Account changed. Reopen the menu.");
             const result = await native.playlistAction(account, action, playlist?.id, uri);
+            if (account !== SpotifyStore.playlistAccount()) return setMessage("Account changed. Reopen the menu.");
             if (result.connected !== undefined) setConnected(result.connected);
             if (result.error) return setMessage(result.error);
             if (playlist) {
@@ -442,7 +446,7 @@ function AddSong({ uri, title, back }: { uri: string; title: string; back(): voi
                 return setMessage("Added to " + playlist.name);
             }
             if (result.connected) {
-                const all = await SpotifyStore.fetchPlaylists();
+                const all = await SpotifyStore.fetchPlaylists(controller.current?.signal);
                 const editable = all.filter(p => p.owner?.id === account || p.collaborative);
                 setLists(editable.length ? editable : all);
                 if (!all.length) return setMessage("No playlists found.");
@@ -454,7 +458,12 @@ function AddSong({ uri, title, back }: { uri: string; title: string; back(): voi
             setBusy(false);
         }
     }
-    useEffect(() => { run("status"); }, []);
+    const controller = useRef<AbortController | null>(null);
+    useEffect(() => {
+        controller.current = new AbortController();
+        void run("status");
+        return () => controller.current?.abort();
+    }, []);
     return <>
         <div className={cl("browser-header")}>
             <button className={cl("button")} aria-label="Back" onClick={back}><Icon d={BACK_PATH} /></button>
@@ -622,7 +631,7 @@ function Panel({ anchor, mode, onClose, initial }: { initial: PlaylistTrack | nu
         if (playlists) return;
         const controller = new AbortController();
         SpotifyStore.fetchPlaylists(controller.signal)
-            .then(setPlaylists)
+            .then(items => { if (!controller.signal.aborted) setPlaylists(items); })
             .catch(e => {
                 if (!controller.signal.aborted) setError(e?.status === 429 ? "Spotify rate limit. Try later." : "Couldn't load playlists");
             });
@@ -652,7 +661,7 @@ function Panel({ anchor, mode, onClose, initial }: { initial: PlaylistTrack | nu
         setError(null);
         SpotifyStore.playContext(contextUri, trackUri)
             .then(onClose)
-            .catch(e => setError(e?.message === "No Spotify device found" ? NO_DEVICE
+            .catch(e => setError(e?.status === 404 ? NO_DEVICE
                 : e?.message === "Speaker bridge unavailable" ? "Open Spotify desktop or check Plus settings → Connection." : "Couldn't start playback"));
     };
 
@@ -665,7 +674,7 @@ function Panel({ anchor, mode, onClose, initial }: { initial: PlaylistTrack | nu
                 ...(o.width ? { width: Math.min(innerWidth - 16, Math.max(225, o.width)), left: Math.max(8, Math.min(Number(style.left) || 8, innerWidth - Math.max(225, o.width) - 8)) } : {}),
                 ...(o.height ? { maxHeight: Math.min(Math.max(160, o.height), innerHeight - Number(style.bottom ?? 0) - 8) } : {})
             } as React.CSSProperties}>
-            {song !== undefined ? <Actions song={song} back={() => {
+            {song !== undefined ? <Actions key={song?.uri} song={song} back={() => {
                 if (mode === "actions") onClose();
                 else {
                     setSong(undefined);
@@ -768,6 +777,7 @@ export function BrowserButtons({ className }: { className?: string; }) {
     const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
     useEffect(() => () => clearTimeout(timer.current), []);
     const toggle = (m: Mode) => {
+        clearTimeout(timer.current);
         setPreview(false);
         setMode(cur => cur === m && !preview ? null : m);
     };
@@ -779,6 +789,7 @@ export function BrowserButtons({ className }: { className?: string; }) {
         }}
             onMouseEnter={() => clearTimeout(timer.current)}
             onMouseLeave={() => {
+                clearTimeout(timer.current);
                 if (preview) timer.current = setTimeout(() => setMode(null), o.closeDelay);
             }}>
             <Ordered row={0}>
