@@ -25,6 +25,7 @@ import definePlugin, { OptionType, type PluginNative } from "@utils/types";
 import { type Options, Preferences } from "./Appearance";
 import hoverOnlyStyle from "./hoverOnly.css?managed";
 import { Player } from "./PlayerComponent";
+import { clearPlaylistCache } from "./PlaylistBrowser";
 
 // Run before Vencord registers patches. Only migrate the customized build.
 const { plugins } = SettingsStore.plain;
@@ -122,7 +123,7 @@ export default definePlugin({
             {
                 // Spotify Connect API returns status 202 instead of 204 when skipping tracks.
                 // Discord rejects 202 which causes the request to send twice. This patch prevents this.
-                match: /202===\i\.status/,
+                match: /\b202===\i\.status\b/,
                 replace: "false",
             }]
         },
@@ -135,7 +136,7 @@ export default definePlugin({
                     replace: "shuffle:arguments[2]?.shuffle_state??false,actual_repeat:$1,$&"
                 },
                 {
-                    match: /(?<=artists.filter\(\i=>).{0,10}\i\.id\)&&/,
+                    match: /(?<=artists\.filter\(\i=>).{0,10}\i\.id\)&&/,
                     replace: ""
                 }
             ]
@@ -143,11 +144,15 @@ export default definePlugin({
     ],
 
     stop() {
-        if (IS_DISCORD_DESKTOP) void (VencordNative.pluginHelpers.SpotifyControlsPlus as PluginNative<typeof import("./native")>).speakerBridge(false);
+        window.removeEventListener("vc-spotify-plus-playlist-changed", clearPlaylistCache);
+        clearPlaylistCache();
+        toggleHoverControls(false);
+        if (IS_DISCORD_DESKTOP) void (VencordNative.pluginHelpers.SpotifyControlsPlus as PluginNative<typeof import("./native")>)?.speakerBridge?.(false).catch(console.error);
     },
     start() {
+        window.addEventListener("vc-spotify-plus-playlist-changed", clearPlaylistCache);
         toggleHoverControls(settings.store.hoverControls);
-        if (IS_DISCORD_DESKTOP) void (VencordNative.pluginHelpers.SpotifyControlsPlus as PluginNative<typeof import("./native")>).speakerBridge(true);
+        if (IS_DISCORD_DESKTOP) void (VencordNative.pluginHelpers.SpotifyControlsPlus as PluginNative<typeof import("./native")>)?.speakerBridge?.(true).catch(console.error);
     },
 
     PanelWrapper({ VencordOriginal, ...props }) {
