@@ -30,7 +30,8 @@ export function Devices({ close }: { close(): void; }) {
             if (target?.id) await SpotifyStore.transfer(target.id);
             for (const delay of target ? [350, 800, 1500] : [0]) {
                 if (delay) await sleep(delay);
-                if (!alive.current || SpotifyStore.playlistAccount() !== account) return;
+                if (!alive.current) return;
+                if (SpotifyStore.playlistAccount() !== account) throw new Error("Account changed");
                 const list = await SpotifyStore.fetchDevices();
                 if (!alive.current) return;
                 setDevices([...list].sort((a, b) => Number(b.is_active) - Number(a.is_active)));
