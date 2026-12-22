@@ -507,7 +507,7 @@ export function Player() {
 
     const isPlaying = useStateFromStores([SpotifyStore], () => SpotifyStore.isPlaying);
     const [minimized, setMinimized] = useState(false);
-    const [shouldHide, setShouldHide] = useState(false);
+    const [autoMinimized, setAutoMinimized] = useState(false);
 
     const o = useOptions();
     const art = track?.album?.image?.url;
@@ -515,12 +515,12 @@ export function Player() {
     useHotkeys(o, !!track && isDeviceActive);
 
     useEffect(() => {
-        setShouldHide(false);
-        if (!isPlaying && o.idle) {
-            const timeout = setTimeout(() => setShouldHide(true), 1000 * 60 * o.idle);
+        setAutoMinimized(false);
+        if (isDeviceActive && track && !isPlaying && o.idle) {
+            const timeout = setTimeout(() => setAutoMinimized(true), 1000 * 60 * o.idle);
             return () => clearTimeout(timeout);
         }
-    }, [isPlaying, o.idle, track?.id]);
+    }, [isPlaying, o.idle, track?.id, isDeviceActive]);
 
     const { alwaysShow } = settings.use(["alwaysShow"]);
     const hasSpotifyAccount = useStateFromStores([ConnectedAccountsStore], () =>
@@ -533,12 +533,12 @@ export function Player() {
     useEffect(() => {
         SpotifyStore.syncSpeakerActivity(canSharePlayback);
     }, [speakerUpdate, privacy.visible, track, isPlaying]);
-    if (!track || !isDeviceActive || shouldHide)
+    if (!track || !isDeviceActive)
         return alwaysShow && hasSpotifyAccount ? <IdlePlayer /> : null;
 
-    if (minimized) return (
+    if (minimized || autoMinimized) return (
         <div id={cl("player")} className="scp-mini" style={theme}>
-            <button type="button" title="Restore player" aria-label="Restore player" onClick={() => setMinimized(false)}>
+            <button type="button" title="Restore player" aria-label="Restore player" onClick={() => { setMinimized(false); setAutoMinimized(false); }}>
                 {art && <img src={art} alt="" />}
                 <span>{track.name}</span>
                 <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
