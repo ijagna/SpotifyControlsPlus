@@ -18,7 +18,7 @@ A Vencord user plugin for Discord desktop on Windows. Control Spotify from the a
 
 - Hover over the player or focus its controls to reveal the gear. Customize colors, layout, button order, track information, lyrics and playback shortcuts. Drag sliders or scroll over them to adjust values.
 - Click the cover to toggle blurred artwork. Shift-click to enlarge it.
-- Click **−** beside the gear to minimize the player. Click the slim song row to restore it. Playback, privacy and status updates continue across track changes.
+- Click **−** beside the gear to minimize the player. Click the slim song row to restore it. Paused songs minimize automatically after five minutes by default. Change **Collapse after pausing** under **Playback and shortcuts**, or set it to zero to disable the timer. Resuming playback restores the player unless you minimized it manually.
 - Open **Gear → Connection** for desktop pairing status and the last five connection changes. **Check again** retries immediately. The helper checks every 15 seconds while disconnected.
 - If Spotify updates remove the applied extension, reapply your paired Spicetify setup and restart Spotify. Fully quit Discord from the system tray after updating the native helper.
 
@@ -62,7 +62,7 @@ You should see three version numbers. If a command is missing, reopen PowerShell
 
 ### Download Plus
 
-1. On this GitHub page, select **Code → Download ZIP**. You must be signed in with access to this private repo.
+1. On this GitHub page, select **Code → Download ZIP**.
 2. Right-click the ZIP and choose **Extract All**. Open the extracted folder containing `README.md`, `spotifyControls` and `spotify-csp.patch`.
 3. Click the File Explorer address bar, type `powershell` and press **Enter**. Keep this window open for the remaining commands.
 
