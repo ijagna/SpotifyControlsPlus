@@ -1,0 +1,46 @@
+SpotifyControlsPlus | Windows quick start
+
+This installs a custom Vencord build for Discord desktop. If you already use a custom build, back it up first. Spotify Premium is recommended for full playback controls.
+
+1. Install anything you are missing
+Discord desktop     https://discord.com/download
+Spotify desktop     https://www.spotify.com/download/windows/
+Git for Windows     https://git-scm.com/download/win
+Node.js LTS         https://nodejs.org/en/download
+
+In Discord, open User Settings > Connections > Spotify and link your account.
+
+2. Download and unzip
+https://github.com/ijagna/SpotifyControlsPlus/archive/refs/heads/main.zip
+
+Right-click the ZIP > Extract All. Open the folder containing README.md and spotify-csp.patch.
+For heart saves or playlist editing, read step 2 of README.md now. You may need your own Spotify developer app. Skip this for basic playback.
+
+3. Build the plugin
+Click the folder address bar, type powershell and press Enter.
+Run each line separately. Stop on any error. Use a fresh Vencord-Plus folder.
+
+npm.cmd install --global pnpm@12.15.0
+$plugin = (Get-Location).Path
+$build = Join-Path $HOME "Vencord-Plus"
+git clone https://github.com/Vendicated/Vencord.git $build
+Set-Location $build
+git switch -c spotify-plus 69557744dcd57933f60172bb725d8967eb2b1b9f
+git apply --check "$plugin\spotify-csp.patch"
+git apply "$plugin\spotify-csp.patch"
+New-Item -ItemType Directory -Force src\userplugins
+Copy-Item -LiteralPath "$plugin\spotifyControls" -Destination src\userplugins\spotifyControlsPlus -Recurse
+pnpm.cmd install --frozen-lockfile
+pnpm.cmd build --dev
+
+4. Enable it
+Quit Discord from the system tray. In the same PowerShell window run:
+
+pnpm.cmd inject
+
+Select your Discord installation. Reopen Discord > User Settings > Vencord > Plugins.
+Turn off SpotifyControls and enable SpotifyControlsPlus. Restart Discord and play a song.
+Look above your account panel. Keep the Vencord-Plus folder on your PC.
+
+For speaker controls and the full queue, follow step 4 in the README to pair Spicetify. Keep Spotify running in the background.
+https://github.com/ijagna/SpotifyControlsPlus#4-pair-spotify-desktop
